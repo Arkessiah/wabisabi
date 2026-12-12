@@ -171,8 +171,12 @@ export async function activate(context: vscode.ExtensionContext) {
 
   // First-run check — non-blocking prompt. Honoured 'Run Setup' kicks the
   // onboarding command which runs in the background; we don't await here so a
-  // user cancelling the toast doesn't stall activation.
-  await checkFirstRun(context, config);
+  // user cancelling the toast doesn't stall activation. Awaiting it kept the
+  // chat view spinning until the toast was answered (a toast that hides into
+  // the notification centre never resolves).
+  void checkFirstRun(context, config).catch((err) =>
+    console.error("WabiSabi first-run check failed:", err)
+  );
 }
 
 export function deactivate() {
