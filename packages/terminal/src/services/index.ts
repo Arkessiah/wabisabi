@@ -125,11 +125,6 @@ export type {
 } from "../db/schema.js";
 
 export {
-  ModelRouter,
-  modelRouter,
-} from "../routing/index.js";
-
-export {
   renderMarkdown,
   hasMarkdown,
 } from "../rendering/index.js";
