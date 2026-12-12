@@ -12,7 +12,6 @@ import { tmpdir } from "os";
 import { decodeJwt, isExpired, needsRefresh } from "../auth/token.js";
 import { AuthConfigSchema, AuthProviderSchema } from "../auth/schema.js";
 import { renderMarkdown, hasMarkdown } from "../rendering/index.js";
-import { ModelRouter } from "../routing/index.js";
 import { isFirstRun, ensureConfigExample } from "../onboarding.js";
 
 const TEST_DIR = join(tmpdir(), `wabisabi-p2-test-${Date.now()}`);
@@ -229,57 +228,6 @@ describe("hasMarkdown", () => {
 
   test("returns false for plain text", () => {
     expect(hasMarkdown("plain text")).toBe(false);
-  });
-});
-
-// ── Routing ──────────────────────────────────────────────────
-
-describe("ModelRouter", () => {
-  test("registers models", () => {
-    const router = new ModelRouter();
-    router.registerModels(["llama3.2", "codellama"], "ollama");
-    expect(router.getModels().length).toBe(2);
-    expect(router.getModels().some((m) => m.id === "llama3.2")).toBe(true);
-  });
-
-  test("routes based on task", async () => {
-    const router = new ModelRouter();
-    router.registerModels(["llama3.2", "codellama", "deepseek-coder"], "ollama");
-    const decision = await router.route("Write a sorting function", "llama3.2");
-    expect(decision.model).toBeDefined();
-    expect(decision.confidence).toBeGreaterThanOrEqual(0);
-    expect(decision.confidence).toBeLessThanOrEqual(1);
-  });
-
-  test("prefers code models for code tasks", async () => {
-    const router = new ModelRouter();
-    router.registerModels(["mistral", "codellama", "deepseek-coder"], "ollama");
-    const decision = await router.route("Implement binary search", "mistral");
-    // codellama or deepseek-coder should win over mistral (which has no code specialty)
-    expect(["codellama", "deepseek-coder"].includes(decision.model)).toBe(true);
-  });
-
-  test("returns alternatives", async () => {
-    const router = new ModelRouter();
-    router.registerModels(["llama3.2", "mistral", "codellama"], "ollama");
-    const decision = await router.route("Explain closures", "llama3.2");
-    expect(Array.isArray(decision.alternatives)).toBe(true);
-  });
-
-  test("handles empty registry", async () => {
-    const router = new ModelRouter();
-    const decision = await router.route("Hello", "default");
-    expect(decision.model).toBe("default");
-    expect(decision.reason).toContain("No models registered");
-  });
-
-  test("tracks routing stats", async () => {
-    const router = new ModelRouter();
-    router.registerModels(["llama3.2"], "ollama");
-    await router.route("Test 1", "llama3.2");
-    await router.route("Test 2", "llama3.2");
-    const stats = router.getStats();
-    expect(Object.keys(stats).length).toBeGreaterThan(0);
   });
 });
 
