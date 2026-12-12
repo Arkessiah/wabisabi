@@ -53,6 +53,7 @@ function resolveOptions(cliOpts: CLIOptions): CLIOptions {
   return {
     ...cliOpts,
     model: cliOpts.model || merged.model || "llama3.2",
+    maxTokens: merged.maxTokens,
     providers,
     provider: (cliOpts.provider as "substratum" | "ollama" | undefined) || undefined,
   };
@@ -68,7 +69,8 @@ program
   .version("1.0.0")
   .option("--substratum <url>", "Substratum API URL (legacy)")
   .option("--ollama <url>", "Ollama URL (legacy, use config wizard for cluster)")
-  .option("--model <name>", "Model to use", "llama3.2")
+  // No default here: it would always win over the model in the config.
+  .option("--model <name>", "Model to use (default: the config's model, else llama3.2)")
   .option("--provider <type>", "Force provider: substratum or ollama")
   .option("--api-key <key>", "[DEPRECATED] API key - use WABISABI_API_KEY env var instead")
   .option(
