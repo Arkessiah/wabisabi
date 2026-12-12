@@ -8,6 +8,7 @@
 
 import * as vscode from "vscode";
 import * as fs from "fs";
+import * as path from "path";
 import {
   ONBOARDING_MARKER,
   PROVIDER_STRATEGIES,
@@ -15,13 +16,20 @@ import {
   SUBSTRATUM_API_URL,
 } from "@wabisabi/core";
 import type { WabiSabiConfig } from "./config";
-import { writeStoredAuth, jwtExp, WABISABI_DIR } from "./auth-store";
+import { readStoredAuth, writeStoredAuth, jwtExp, AUTH_FILE } from "./auth-store";
 
 export async function checkFirstRun(
   _context: vscode.ExtensionContext,
   _config: WabiSabiConfig,
+  paths: { marker: string; authFile: string } = { marker: ONBOARDING_MARKER, authFile: AUTH_FILE },
 ): Promise<void> {
-  if (fs.existsSync(ONBOARDING_MARKER)) return;
+  if (fs.existsSync(paths.marker)) return;
+  // Signed in already (an earlier run stopped before the marker, or the CLI
+  // did it): don't ask again, just record it.
+  if (readStoredAuth(paths.authFile)) {
+    markOnboarded(paths.marker);
+    return;
+  }
   const choice = await vscode.window.showInformationMessage(
     "Welcome to WabiSabi! Set up your account and providers to get started.",
     "Run Setup",
@@ -64,7 +72,7 @@ export async function runOnboardingVSCode(config: WabiSabiConfig): Promise<void>
 
   if (accountChoice.id === "register") {
     vscode.env.openExternal(vscode.Uri.parse("https://wabisabi.dev/register"));
-    await vscode.window.showInformationMessage(
+    void vscode.window.showInformationMessage(
       "After registering, run WabiSabi: Run Onboarding again to sign in.",
     );
     return;
@@ -78,6 +86,10 @@ export async function runOnboardingVSCode(config: WabiSabiConfig): Promise<void>
     if (!ok) return;
   }
 
+  // The account is what matters: mark it now, so closing VS Code during the
+  // optional steps below doesn't bring the whole wizard back next time.
+  markOnboarded();
+
   // ── Step 2: Provider strategy ──────────────────────────────────
   const strategyItems = PROVIDER_STRATEGIES.map((s: ProviderStrategy) => ({
     label: s.label,
@@ -87,6 +99,7 @@ export async function runOnboardingVSCode(config: WabiSabiConfig): Promise<void>
 
   const strategy = await vscode.window.showQuickPick(strategyItems, {
     placeHolder: "Select provider strategy",
+    ignoreFocusOut: true,
   });
 
   if (strategy) {
@@ -98,14 +111,16 @@ export async function runOnboardingVSCode(config: WabiSabiConfig): Promise<void>
     prompt: "Default AI model",
     value: config.model,
     placeHolder: "llama3.2",
+    ignoreFocusOut: true,
   });
   if (model) config.setModel(model);
 
-  // Mark onboarded.
-  fs.mkdirSync(WABISABI_DIR, { recursive: true });
-  fs.writeFileSync(ONBOARDING_MARKER, new Date().toISOString(), "utf-8");
+  void vscode.window.showInformationMessage("WabiSabi setup complete!");
+}
 
-  vscode.window.showInformationMessage("WabiSabi setup complete!");
+function markOnboarded(marker = ONBOARDING_MARKER): void {
+  fs.mkdirSync(path.dirname(marker), { recursive: true });
+  fs.writeFileSync(marker, new Date().toISOString(), "utf-8");
 }
 
 // ── Helpers ──────────────────────────────────────────────────────
@@ -149,7 +164,7 @@ async function loginWithPassword(config: WabiSabiConfig): Promise<boolean> {
       }),
     });
     if (!res.ok) {
-      await vscode.window.showErrorMessage(
+      void vscode.window.showErrorMessage(
         `Sign-in failed: ${res.status} ${res.statusText}`,
       );
       return false;
@@ -172,12 +187,12 @@ async function loginWithPassword(config: WabiSabiConfig): Promise<boolean> {
       email: data.user?.email ?? email,
     });
 
-    await vscode.window.showInformationMessage(
+    void vscode.window.showInformationMessage(
       `Signed in as ${data.user?.email ?? email}`,
     );
     return true;
   } catch (e: any) {
-    await vscode.window.showErrorMessage(
+    void vscode.window.showErrorMessage(
       `Sign-in failed: ${e?.message ?? "network error"}`,
     );
     return false;

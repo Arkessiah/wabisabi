@@ -3,12 +3,12 @@
  * configured model is not on the server.
  */
 
-import { describe, it, beforeAll, afterAll, mock } from "bun:test";
+import { describe, it, beforeAll, afterAll } from "bun:test";
 import * as assert from "node:assert/strict";
 import * as http from "http";
 
 // chat-service reaches `vscode` through tool-executor; these tests never touch it.
-mock.module("vscode", () => ({}));
+import "./vscode-mock";
 
 // Loaded after the mock above is in place.
 let ProviderManager: typeof import("../provider-manager").ProviderManager;
