@@ -106,6 +106,8 @@ jobs:
         run: bun run build
       - name: Typecheck extension
         run: bun run typecheck
+      - name: Test extension
+        run: bun test src/test
       - name: Build extension (esbuild bundle)
         run: bun run build
       - name: Package .vsix (smoke test)

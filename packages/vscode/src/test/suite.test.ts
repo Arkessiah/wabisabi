@@ -7,14 +7,15 @@
  * Uses Node.js built-in test runner (no external deps).
  */
 
-import { describe, it } from "node:test";
+import { describe, it } from "bun:test";
 import * as assert from "node:assert/strict";
+import { LLMClient } from "../llm-client";
+import * as path from "path";
 
 // ── LLM Client Tests ─────────────────────────────────────────
 
 describe("LLMClient", () => {
   it("should construct with required options", () => {
-    const { LLMClient } = require("../llm-client");
     const client = new LLMClient({
       baseUrl: "http://localhost:11434",
       model: "llama3.2",
@@ -22,32 +23,29 @@ describe("LLMClient", () => {
     assert.ok(client);
   });
 
-  it("should build correct headers with bearer token", () => {
-    const { LLMClient } = require("../llm-client");
+  it("should build correct headers with bearer token", async () => {
     const client = new LLMClient({
       baseUrl: "http://localhost:11434",
       model: "llama3.2",
       bearerToken: "test-token",
     });
-    const headers = (client as any).getHeaders();
+    const headers = await (client as any).getHeaders();
     assert.strictEqual(headers["Authorization"], "Bearer test-token");
     assert.strictEqual(headers["Content-Type"], "application/json");
   });
 
-  it("should build correct headers with API key", () => {
-    const { LLMClient } = require("../llm-client");
+  it("should build correct headers with API key", async () => {
     const client = new LLMClient({
       baseUrl: "http://localhost:11434",
       model: "llama3.2",
       apiKey: "sk-test",
     });
-    const headers = (client as any).getHeaders();
+    const headers = await (client as any).getHeaders();
     assert.strictEqual(headers["X-API-Key"], "sk-test");
     assert.ok(!headers["Authorization"]);
   });
 
   it("should strip trailing slash from baseUrl", () => {
-    const { LLMClient } = require("../llm-client");
     const client = new LLMClient({
       baseUrl: "http://localhost:11434/",
       model: "llama3.2",
@@ -56,7 +54,6 @@ describe("LLMClient", () => {
   });
 
   it("should use default temperature and maxTokens", () => {
-    const { LLMClient } = require("../llm-client");
     const client = new LLMClient({
       baseUrl: "http://localhost:11434",
       model: "llama3.2",
@@ -70,14 +67,12 @@ describe("LLMClient", () => {
 
 describe("ToolExecutor", () => {
   it("should reject paths outside workspace", () => {
-    const path = require("path");
     const workspaceRoot = "/tmp/test-workspace";
     const resolved = path.resolve(workspaceRoot, "../../etc/passwd");
     assert.ok(!resolved.startsWith(workspaceRoot), "Path should be outside workspace");
   });
 
   it("should resolve relative paths correctly", () => {
-    const path = require("path");
     const workspaceRoot = "/tmp/test-workspace";
     const resolved = path.resolve(workspaceRoot, "src/index.ts");
     assert.ok(resolved.startsWith(workspaceRoot));
@@ -123,7 +118,6 @@ describe("Config", () => {
 describe("ProviderManager", () => {
   it("should handle missing auth file gracefully", () => {
     const fs = require("fs");
-    const path = require("path");
     const os = require("os");
     const authPath = path.join(os.homedir(), ".wabisabi", "auth-nonexistent.json");
     assert.ok(!fs.existsSync(authPath));

@@ -7,8 +7,10 @@
  * Run with: node --test dist/test/integration.test.ts
  */
 
-import { describe, it, before, after } from "node:test";
+import { describe, it, beforeAll as before, afterAll as after } from "bun:test";
 import * as assert from "node:assert/strict";
+import { LLMClient } from "../llm-client";
+import * as path from "path";
 import * as http from "http";
 
 // ── Mock SSE Server ────────────────────────────────────────────
@@ -143,7 +145,6 @@ describe("Integration: LLMClient SSE streaming", () => {
   });
 
   it("should stream simple text response", async () => {
-    const { LLMClient } = require("../llm-client");
     const client = new LLMClient({
       baseUrl: `http://localhost:${serverPort}`,
       model: "test-model",
@@ -176,7 +177,6 @@ describe("Integration: LLMClient SSE streaming", () => {
   });
 
   it("should accumulate streamed tool calls", async () => {
-    const { LLMClient } = require("../llm-client");
     const client = new LLMClient({
       baseUrl: `http://localhost:${serverPort}`,
       model: "test-model",
@@ -212,7 +212,6 @@ describe("Integration: LLMClient SSE streaming", () => {
   });
 
   it("should accumulate multiple tool calls in parallel", async () => {
-    const { LLMClient } = require("../llm-client");
     const client = new LLMClient({
       baseUrl: `http://localhost:${serverPort}`,
       model: "test-model",
@@ -242,7 +241,6 @@ describe("Integration: LLMClient SSE streaming", () => {
   });
 
   it("should handle HTTP errors gracefully", async () => {
-    const { LLMClient } = require("../llm-client");
     const client = new LLMClient({
       baseUrl: `http://localhost:${serverPort}`,
       model: "test-model",
@@ -263,7 +261,6 @@ describe("Integration: LLMClient SSE streaming", () => {
   });
 
   it("should perform health check", async () => {
-    const { LLMClient } = require("../llm-client");
     const client = new LLMClient({
       baseUrl: `http://localhost:${serverPort}`,
       model: "test-model",
@@ -282,7 +279,6 @@ describe("Integration: LLMClient SSE streaming", () => {
   });
 
   it("should handle non-streaming chat", async () => {
-    const { LLMClient } = require("../llm-client");
     const client = new LLMClient({
       baseUrl: `http://localhost:${serverPort}`,
       model: "test-model",
@@ -299,7 +295,6 @@ describe("Integration: LLMClient SSE streaming", () => {
   });
 
   it("should handle empty response chunks gracefully", async () => {
-    const { LLMClient } = require("../llm-client");
     const client = new LLMClient({
       baseUrl: `http://localhost:${serverPort}`,
       model: "test-model",
@@ -323,7 +318,6 @@ describe("Integration: LLMClient SSE streaming", () => {
   });
 
   it("should include usage stats when provided", async () => {
-    const { LLMClient } = require("../llm-client");
     const client = new LLMClient({
       baseUrl: `http://localhost:${serverPort}`,
       model: "test-model",
@@ -349,7 +343,6 @@ describe("Integration: LLMClient SSE streaming", () => {
 });
 
 describe("Integration: ToolExecutor path security", () => {
-  const path = require("path");
   const fs = require("fs");
   const os = require("os");
 
