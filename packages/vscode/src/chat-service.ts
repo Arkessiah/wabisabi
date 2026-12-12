@@ -9,18 +9,25 @@
 import { LLMClient, type ChatMessage, type StreamResult, type ToolCall, type ToolSpec } from "./llm-client";
 import { ProviderManager } from "./provider-manager";
 import { pickModel } from "./models";
-import { ToolExecutor } from "./tool-executor";
+import { ToolExecutor, type AgentType } from "./tool-executor";
 import type { WabiSabiConfig } from "./config";
 
 // ── Types ────────────────────────────────────────────────────────
 
-type AgentType = "build" | "plan" | "search";
+const AGENTS: readonly AgentType[] = ["build", "plan", "search"];
+
+/** The agent setting, or BUILD when it holds something unknown. */
+function toAgent(value: string): AgentType {
+  return (AGENTS as readonly string[]).includes(value) ? (value as AgentType) : "build";
+}
 
 export interface ChatServiceCallbacks {
   onToken: (chunk: string) => void;
   onStatus: (text: string) => void;
   onToolCall: (name: string, status: "running" | "done") => void;
   onError: (error: string) => void;
+  /** Something the user must see, unlike a status line that the next one replaces. */
+  onNotice: (text: string) => void;
 }
 
 const MAX_TOOL_ITERATIONS = 15;
@@ -133,7 +140,7 @@ export class ChatService {
     this.config = config;
     this.workspaceRoot = workspaceRoot;
     this.callbacks = callbacks;
-    this.agent = (config.agent as AgentType) || "build";
+    this.agent = toAgent(config.agent);
     this.providerManager = new ProviderManager(config);
     this.toolExecutor = new ToolExecutor(workspaceRoot);
   }
@@ -150,6 +157,10 @@ export class ChatService {
       this.callbacks.onError(msg);
       throw new Error(msg);
     }
+
+    // The setting is authoritative: the status bar, the agents tree and the
+    // settings UI all change it without going through this service.
+    this.syncAgent();
 
     // Build system message if this is the first message
     if (this.conversationHistory.length === 0) {
@@ -200,6 +211,7 @@ export class ChatService {
           toolResult = await this.toolExecutor.execute(
             call.function.name,
             call.function.arguments,
+            this.agent,
           );
         } catch (toolErr: any) {
           toolResult = { title: call.function.name, output: `Tool error: ${toolErr.message}` };
@@ -407,9 +419,21 @@ export class ChatService {
     this.client = null; // Force re-resolve provider on next message
   }
 
-  /** Switch agent type. */
+  /** Switch agent type. The conversation restarts, with the new agent's prompt. */
   setAgent(agent: AgentType): void {
+    if (agent === this.agent) return;
     this.agent = agent;
-    this.conversationHistory = []; // Reset conversation for new agent
+    this.conversationHistory = [];
+  }
+
+  /** Follow the agent setting; say so when that restarts the conversation. */
+  private syncAgent(): void {
+    const agent = toAgent(this.config.agent);
+    if (agent === this.agent) return;
+    const hadHistory = this.conversationHistory.length > 0;
+    this.setAgent(agent);
+    if (hadHistory) {
+      this.callbacks.onNotice(`Agent is now ${agent.toUpperCase()}: starting a new conversation.`);
+    }
   }
 }

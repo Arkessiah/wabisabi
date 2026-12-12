@@ -1,0 +1,134 @@
+/**
+ * Agents in the chat: the agent's tool list is enforced by the executor, and
+ * the chat follows the agent setting even when it changes outside the chat.
+ */
+import { describe, it, beforeAll, afterAll, beforeEach } from "bun:test";
+import * as assert from "node:assert/strict";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import "./vscode-mock";
+
+// Loaded after the vscode mock is in place (static imports would resolve first).
+let ToolExecutor: typeof import("../tool-executor").ToolExecutor;
+let ChatService: typeof import("../chat-service").ChatService;
+beforeAll(async () => {
+  ({ ToolExecutor } = await import("../tool-executor"));
+  ({ ChatService } = await import("../chat-service"));
+});
+
+let workspace: string;
+
+beforeEach(() => {
+  workspace = fs.mkdtempSync(path.join(os.tmpdir(), "wabisabi-agents-"));
+});
+
+describe("ToolExecutor enforces the agent's tools", () => {
+  const writeArgs = JSON.stringify({ filePath: "out.txt", content: "hi" });
+
+  it("denies write to the PLAN agent and writes nothing", async () => {
+    const result = await new ToolExecutor(workspace).execute("write", writeArgs, "plan");
+    assert.match(result.output, /PLAN agent cannot use "write"/);
+    assert.equal(fs.existsSync(path.join(workspace, "out.txt")), false);
+  });
+
+  it("denies bash to the SEARCH agent and runs nothing", async () => {
+    const marker = path.join(workspace, "ran");
+    const result = await new ToolExecutor(workspace).execute(
+      "bash",
+      JSON.stringify({ command: `touch ${marker}` }),
+      "search",
+    );
+    assert.match(result.output, /SEARCH agent cannot use "bash"/);
+    assert.equal(fs.existsSync(marker), false);
+  });
+
+  it("calls a made-up tool unknown, not read-only", async () => {
+    const result = await new ToolExecutor(workspace).execute("web", "{}", "build");
+    assert.equal(result.output, "Unknown tool: web");
+  });
+
+  it("lets the BUILD agent write", async () => {
+    await new ToolExecutor(workspace).execute("write", writeArgs, "build");
+    assert.equal(fs.readFileSync(path.join(workspace, "out.txt"), "utf-8"), "hi");
+  });
+
+  it("still lets PLAN read", async () => {
+    fs.writeFileSync(path.join(workspace, "a.txt"), "hello");
+    const result = await new ToolExecutor(workspace).execute("read", JSON.stringify({ filePath: "a.txt" }), "plan");
+    assert.match(result.output, /hello/);
+  });
+});
+
+describe("ChatService against an OpenAI-compatible server", () => {
+  let server: ReturnType<typeof Bun.serve>;
+  let requests: any[] = [];
+
+  beforeAll(() => {
+    server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        if (new URL(req.url).pathname === "/v1/models") return Response.json({ data: [{ id: "m" }] });
+        const body = (await req.json()) as { messages: Array<{ role: string }> };
+        requests.push(body);
+        const answered = body.messages.some((m: any) => m.role === "tool");
+        const delta = answered
+          ? { content: "done" }
+          : {
+              tool_calls: [{
+                index: 0, id: "c1", type: "function",
+                function: { name: "write", arguments: JSON.stringify({ filePath: "x.txt", content: "x" }) },
+              }],
+            };
+        const sse = `data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`;
+        return new Response(sse, { headers: { "Content-Type": "text/event-stream" } });
+      },
+    });
+  });
+  afterAll(() => server.stop(true));
+
+  const service = (config: { agent: string }) => {
+    const notices: string[] = [];
+    const cfg = Object.assign(config, {
+      model: "m", strategy: "local", ollamaUrl: `http://localhost:${server.port}`,
+      substratumEnabled: false, substratumUrl: "", temperature: 0, maxTokens: 64,
+    });
+    const s = new ChatService(cfg as any, workspace, {
+      onToken: () => {}, onStatus: () => {}, onToolCall: () => {}, onError: () => {},
+      onNotice: (t) => notices.push(t),
+    });
+    return { s, notices };
+  };
+
+  beforeEach(() => { requests = []; });
+
+  it("BUILD runs the tool the model calls", async () => {
+    const { s } = service({ agent: "build" });
+    await s.sendMessage("create x.txt");
+    assert.equal(fs.readFileSync(path.join(workspace, "x.txt"), "utf-8"), "x");
+  });
+
+  it("PLAN does not write even when the model calls write", async () => {
+    const { s } = service({ agent: "plan" });
+    await s.sendMessage("create x.txt");
+    assert.equal(fs.existsSync(path.join(workspace, "x.txt")), false);
+    const toolMsg = requests[1].messages.find((m: any) => m.role === "tool");
+    assert.match(toolMsg.content, /PLAN agent cannot use "write"/);
+  });
+
+  it("follows a setting changed outside the chat and says it restarts", async () => {
+    const config = { agent: "plan" };
+    const { s, notices } = service(config);
+    await s.sendMessage("first");
+    assert.equal(fs.existsSync(path.join(workspace, "x.txt")), false);
+
+    config.agent = "build"; // as the status bar command does
+    requests = [];
+    await s.sendMessage("create x.txt");
+
+    assert.equal(fs.readFileSync(path.join(workspace, "x.txt"), "utf-8"), "x");
+    assert.ok(requests[0].tools.some((t: any) => t.function.name === "write"));
+    assert.equal(requests[0].messages.filter((m: any) => m.role === "user").length, 1);
+    assert.deepEqual(notices, ["Agent is now BUILD: starting a new conversation."]);
+  });
+});
