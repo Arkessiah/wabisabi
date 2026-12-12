@@ -716,17 +716,17 @@ program
       process.exit(1);
     }
 
-    const pct = billing.dailyLimit > 0
-      ? ((billing.tokensUsed / billing.dailyLimit) * 100).toFixed(1)
-      : "0";
+    const show = (v: string | number | null) => (v === null ? "—" : String(v));
+    const canUse = billing.canMakeRequests === null ? "—" : billing.canMakeRequests ? "yes" : "no";
 
     console.log(`╔══════════════════════════════════════╗`);
     console.log(`║  💰 Billing & Usage                  ║`);
     console.log(`╠══════════════════════════════════════╣`);
-    console.log(`║  Tokens used:      ${String(billing.tokensUsed).padEnd(17)}║`);
-    console.log(`║  Tokens remaining: ${String(billing.tokensRemaining).padEnd(17)}║`);
-    console.log(`║  Daily limit:      ${String(billing.dailyLimit).padEnd(17)}║`);
-    console.log(`║  Usage:            ${(pct + "%").padEnd(17)}║`);
+    console.log(`║  Plan:             ${show(billing.planId).padEnd(17)}║`);
+    console.log(`║  Credit balance:   ${show(billing.balance).padEnd(17)}║`);
+    console.log(`║  Used this period: ${show(billing.tokensUsedThisPeriod).padEnd(17)}║`);
+    console.log(`║  Included left:    ${show(billing.includedTokensRemaining).padEnd(17)}║`);
+    console.log(`║  Can make requests:${(" " + canUse).padEnd(17)}║`);
     console.log(`╚══════════════════════════════════════╝`);
   });
 
