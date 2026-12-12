@@ -129,8 +129,11 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
       maxTokens: 128,   // Short completions
       timeoutMs: 5000,   // Fast timeout
     });
-    // Same rule as the chat: never ask for a model the provider does not serve.
-    client.setModel(pickModel(this.config.model, await client.listModels()).model);
+    // Match the configured model to the served name ("llama3.2" -> "llama3.2:latest"),
+    // but never substitute another one: completions run on every keystroke and
+    // the list can include paid cloud models.
+    const choice = pickModel(this.config.model, await client.listModels());
+    if (!choice.substituted) client.setModel(choice.model);
     this.client = client;
     return client;
   }

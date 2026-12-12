@@ -7,7 +7,7 @@
  */
 
 import type { WabiSabiConfig } from "./config";
-import { readStoredAuth } from "./auth-store";
+import { readStoredAuth, jwtExp } from "./auth-store";
 import { getFreshToken } from "./token-refresh";
 
 // ── Types ────────────────────────────────────────────────────────
@@ -106,8 +106,9 @@ export class ProviderManager {
 
   /**
    * Whether Substratum is up and will accept us. /v1/models answers without
-   * a token, so a login is checked against /me: an expired or revoked token
-   * must fail here, not later in the chat. API keys can only be checked by use.
+   * a token, so a login (a JWT) is checked against /me: an expired or revoked
+   * token must fail here, not later in the chat. /me only verifies JWTs, so a
+   * pasted API key is checked as before, against /v1/models.
    */
   private async checkSubstratum(auth: { apiKey?: string; bearerToken?: string }): Promise<boolean> {
     const url = this.config.substratumUrl.replace(/\/$/, "");
@@ -119,7 +120,7 @@ export class ProviderManager {
         return 0;
       }
     };
-    if (auth.bearerToken) {
+    if (auth.bearerToken && jwtExp(auth.bearerToken) !== undefined) {
       let token = await getFreshToken(url);
       let status = await get("/me", { Authorization: `Bearer ${token}` });
       if (status === 401) {
@@ -128,7 +129,11 @@ export class ProviderManager {
       }
       return status === 200;
     }
-    const headers: Record<string, string> = auth.apiKey ? { "X-API-Key": auth.apiKey } : {};
+    const headers: Record<string, string> = auth.bearerToken
+      ? { Authorization: `Bearer ${auth.bearerToken}` }
+      : auth.apiKey
+        ? { "X-API-Key": auth.apiKey }
+        : {};
     return (await get("/v1/models", headers)) === 200;
   }
 
