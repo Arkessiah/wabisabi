@@ -8,6 +8,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import "./vscode-mock";
+import { pickModel } from "../models";
 
 // Loaded after the vscode mock is in place (static imports would resolve first).
 let ToolExecutor: typeof import("../tool-executor").ToolExecutor;
@@ -102,10 +103,11 @@ describe("ChatService against an OpenAI-compatible server", () => {
 
   beforeEach(() => { requests = []; });
 
-  it("BUILD runs the tool the model calls", async () => {
+  it("BUILD runs the tool the model calls, with a prompt that says to act", async () => {
     const { s } = service({ agent: "build" });
     await s.sendMessage("create x.txt");
     assert.equal(fs.readFileSync(path.join(workspace, "x.txt"), "utf-8"), "x");
+    assert.match(requests[0].messages[0].content, /Do not ask for permission first/);
   });
 
   it("PLAN does not write even when the model calls write", async () => {
@@ -130,5 +132,18 @@ describe("ChatService against an OpenAI-compatible server", () => {
     assert.ok(requests[0].tools.some((t: any) => t.function.name === "write"));
     assert.equal(requests[0].messages.filter((m: any) => m.role === "user").length, 1);
     assert.deepEqual(notices, ["Agent is now BUILD: starting a new conversation."]);
+  });
+});
+
+describe("pickModel never stands in an embedding model", () => {
+  it("skips embedding models", () => {
+    assert.deepEqual(pickModel("llama3.2", ["nomic-embed-text:latest", "bge-m3", "qwen2.5:7b"]), {
+      model: "qwen2.5:7b",
+      substituted: true,
+    });
+  });
+
+  it("falls back to the first one when only embedding models are served", () => {
+    assert.deepEqual(pickModel("llama3.2", ["nomic-embed-text"]), { model: "nomic-embed-text", substituted: true });
   });
 });

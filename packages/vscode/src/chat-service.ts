@@ -54,9 +54,18 @@ You have access to these tools:
 ## Workflow
 
 1. **Understand first**: Use list, glob, grep, and read to understand the project before making changes
-2. **Plan before coding**: Think through the approach for non-trivial tasks
+2. **Then act**: For non-trivial tasks think the approach through briefly, then carry it out
 3. **Make targeted changes**: Use edit for small modifications, write for new files
 4. **Verify your work**: Use bash to run tests or build to confirm nothing is broken
+
+## Acting
+
+Your tools really run in the user's workspace. When the user asks you to create, change, run,
+build or test something, do it by calling the tools in this same turn:
+- Do not describe the commands or code for the user to run or paste themselves
+- Do not ask for permission first: the extension asks the user itself before dangerous commands
+- Only ask a question when the request is genuinely ambiguous, and never instead of acting
+- Finish with a short summary of what you did and its result
 
 ## Code Quality
 
@@ -361,7 +370,7 @@ export class ChatService {
     if (model === client.modelName) return;
     client.setModel(model);
     if (substituted) {
-      this.callbacks.onStatus(
+      this.callbacks.onNotice(
         `Model "${this.config.model}" is not available here; using "${model}". Change it with "WabiSabi: Switch Model".`,
       );
     }
