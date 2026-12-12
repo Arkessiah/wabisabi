@@ -28,7 +28,12 @@ export interface ChatServiceCallbacks {
   onError: (error: string) => void;
   /** Something the user must see, unlike a status line that the next one replaces. */
   onNotice: (text: string) => void;
+  /** One diagnostic line per connection and per model call. Never message content. */
+  onTrace: (line: string) => void;
 }
+
+/** A tool call the model wrote as text instead of calling it: nothing runs. */
+const TOOL_CALL_AS_TEXT = /<tool_call>|"name"\s*:\s*"(read|write|edit|bash|grep|glob|list)"/;
 
 const MAX_TOOL_ITERATIONS = 15;
 
@@ -256,6 +261,7 @@ export class ChatService {
     if (iterations >= MAX_TOOL_ITERATIONS && result.tool_calls.length > 0) {
       this.callbacks.onStatus("Tool iteration limit reached");
     }
+    this.explainEnding(result, toolSpecs.length);
 
     // Add final assistant response to history
     if (result.content) {
@@ -302,6 +308,12 @@ export class ChatService {
       return { content: "", tool_calls: [], finish_reason: "error" };
     }
 
+    const u = result.usage;
+    this.callbacks.onTrace(
+      `call agent=${this.agent} asked=${client.modelName} served=${result.servedModel ?? "?"} ` +
+        `tools=${toolSpecs.length} finish=${result.finish_reason} tool_calls=${result.tool_calls.length}` +
+        (u ? ` tokens=${u.prompt_tokens}+${u.completion_tokens}` : ""),
+    );
     return result;
   }
 
@@ -326,6 +338,13 @@ export class ChatService {
     this.callbacks.onStatus("Connecting to provider...");
     const provider = await this.providerManager.resolve();
     this.callbacks.onStatus(`Connected to ${provider.type} (${provider.baseUrl})`);
+    this.callbacks.onTrace(
+      `connect provider=${provider.type} url=${provider.baseUrl} strategy=${this.config.strategy}` +
+        (provider.skipped ? ` substratum-skipped="${provider.skipped}"` : ""),
+    );
+    if (provider.skipped) {
+      this.callbacks.onNotice(`Using Ollama at ${provider.baseUrl}, not Substratum: ${provider.skipped}.`);
+    }
 
     this.client = new LLMClient({
       baseUrl: provider.baseUrl,
@@ -372,6 +391,23 @@ export class ChatService {
     if (substituted) {
       this.callbacks.onNotice(
         `Model "${this.config.model}" is not available here; using "${model}". Change it with "WabiSabi: Switch Model".`,
+      );
+    }
+  }
+
+  /**
+   * Say why a turn ended without doing anything, when the cause is visible
+   * from here: otherwise it reads as "the agent only talks".
+   */
+  private explainEnding(result: StreamResult, toolsOffered: number): void {
+    if (result.finish_reason === "length") {
+      this.callbacks.onNotice(
+        `The answer was cut at max_tokens (${this.config.maxTokens}). A thinking model can spend them all before acting.`,
+      );
+    }
+    if (toolsOffered > 0 && result.tool_calls.length === 0 && TOOL_CALL_AS_TEXT.test(result.content)) {
+      this.callbacks.onNotice(
+        `The model (${result.servedModel ?? "unknown"}) wrote a tool call as text instead of calling it, so nothing ran. It may not support tool calling here.`,
       );
     }
   }

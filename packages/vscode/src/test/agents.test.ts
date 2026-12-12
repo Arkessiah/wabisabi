@@ -13,7 +13,9 @@ import { pickModel } from "../models";
 // Loaded after the vscode mock is in place (static imports would resolve first).
 let ToolExecutor: typeof import("../tool-executor").ToolExecutor;
 let ChatService: typeof import("../chat-service").ChatService;
+let ProviderManager: typeof import("../provider-manager").ProviderManager;
 beforeAll(async () => {
+  ({ ProviderManager } = await import("../provider-manager"));
   ({ ToolExecutor } = await import("../tool-executor"));
   ({ ChatService } = await import("../chat-service"));
 });
@@ -96,6 +98,7 @@ describe("ChatService against an OpenAI-compatible server", () => {
     });
     const s = new ChatService(cfg as any, workspace, {
       onToken: () => {}, onStatus: () => {}, onToolCall: () => {}, onError: () => {},
+      onTrace: () => {},
       onNotice: (t) => notices.push(t),
     });
     return { s, notices };
@@ -145,5 +148,106 @@ describe("pickModel never stands in an embedding model", () => {
 
   it("falls back to the first one when only embedding models are served", () => {
     assert.deepEqual(pickModel("llama3.2", ["nomic-embed-text"]), { model: "nomic-embed-text", substituted: true });
+  });
+});
+
+describe("Diagnostics: the user can see what answered and why nothing ran", () => {
+  let server: ReturnType<typeof Bun.serve>;
+  let reply: { delta: Record<string, unknown>; finish: string } = { delta: {}, finish: "stop" };
+  let modelsStatus = 200;
+
+  beforeAll(() => {
+    server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        if (new URL(req.url).pathname === "/v1/models") {
+          return Response.json({ data: [{ id: "m" }] }, { status: modelsStatus });
+        }
+        const chunk = { model: "qwen-served", choices: [{ delta: reply.delta, finish_reason: reply.finish }] };
+        return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      },
+    });
+  });
+  afterAll(() => server.stop(true));
+
+  const run = async (text: string) => {
+    const notices: string[] = [];
+    const traces: string[] = [];
+    const cfg = {
+      agent: "build", model: "m", strategy: "local", ollamaUrl: `http://localhost:${server.port}`,
+      substratumEnabled: false, substratumUrl: "", temperature: 0, maxTokens: 64,
+    };
+    const s = new ChatService(cfg as any, workspace, {
+      onToken: () => {}, onStatus: () => {}, onToolCall: () => {}, onError: () => {},
+      onNotice: (t) => notices.push(t), onTrace: (t) => traces.push(t),
+    });
+    await s.sendMessage(text);
+    return { notices, traces };
+  };
+
+  it("traces the provider and the model that actually answered", async () => {
+    reply = { delta: { content: "hi" }, finish: "stop" };
+    const { traces, notices } = await run("hi");
+    assert.match(traces[0], /^connect provider=ollama url=http:\/\/localhost:\d+ strategy=local$/);
+    assert.match(traces[1], /call agent=build asked=m served=qwen-served tools=7 finish=stop tool_calls=0/);
+    assert.deepEqual(notices, []);
+  });
+
+  it("says so when the model writes a tool call as text", async () => {
+    reply = { delta: { content: '<tool_call>{"name":"write","arguments":{}}</tool_call>' }, finish: "stop" };
+    const { notices } = await run("create x");
+    assert.equal(notices.length, 1);
+    assert.match(notices[0], /qwen-served\) wrote a tool call as text/);
+  });
+
+  it("says so when the answer is cut at max_tokens", async () => {
+    reply = { delta: { content: "thinking..." }, finish: "length" };
+    const { notices } = await run("create x");
+    assert.match(notices[0], /cut at max_tokens \(64\)/);
+  });
+
+  describe("why Substratum was skipped on a cloud-first strategy", () => {
+    const resolve = (substratumEnabled: boolean) => {
+      const m = new ProviderManager({
+        strategy: "hybrid-cloud-first", substratumEnabled,
+        substratumUrl: `http://localhost:${server.port}`, ollamaUrl: `http://localhost:${server.port}`,
+      } as any) as any;
+      m.readAuthToken = () => ({}); // never the real ~/.wabisabi/auth.json
+      return m.resolve();
+    };
+
+    it("without a login or providers.substratum.enabled", async () => {
+      const p = await resolve(false);
+      assert.equal(p.type, "ollama");
+      assert.match(p.skipped, /no login .* providers\.substratum\.enabled is not true/);
+    });
+
+    it("when Substratum refuses us, with the HTTP status", async () => {
+      modelsStatus = 401;
+      try {
+        // Ollama shares the fake server here, so let its own check pass.
+        const m = await (async () => {
+          const pm = new ProviderManager({
+            strategy: "hybrid-cloud-first", substratumEnabled: true,
+            substratumUrl: `http://localhost:${server.port}`, ollamaUrl: "http://localhost:1",
+          } as any) as any;
+          pm.readAuthToken = () => ({});
+          pm.checkOllama = async () => true;
+          return pm.resolve();
+        })();
+        assert.equal(m.type, "ollama");
+        assert.match(m.skipped, /did not accept us \(\/v1\/models answered HTTP 401\)/);
+      } finally {
+        modelsStatus = 200;
+      }
+    });
+
+    it("is not set when Substratum is used", async () => {
+      const p = await resolve(true);
+      assert.equal(p.type, "substratum");
+      assert.equal(p.skipped, undefined);
+    });
   });
 });

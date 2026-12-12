@@ -65,6 +65,7 @@ describe("ChatService model choice", () => {
       onStatus: (t: string) => statuses.push(t),
       onToolCall: () => {},
       onError: () => {},
+      onTrace: () => {},
       onNotice: (t: string) => statuses.push(t),
     }) as any;
     s.providerType = providerType;

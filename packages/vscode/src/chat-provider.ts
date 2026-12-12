@@ -27,6 +27,8 @@ type MessageFromWebview =
 export class ChatProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private chatService: ChatService | null = null;
+  /** View → Output → WabiSabi: which provider and model answered, per call. */
+  private log?: vscode.OutputChannel;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -89,10 +91,17 @@ export class ChatProvider implements vscode.WebviewViewProvider {
       onNotice: (text) => {
         this.postMessage({ type: "status", text });
         vscode.window.showWarningMessage(`WabiSabi: ${text}`);
+        this.trace(`notice ${text}`);
       },
+      onTrace: (line) => this.trace(line),
     });
 
     return this.chatService;
+  }
+
+  private trace(line: string) {
+    this.log ??= vscode.window.createOutputChannel("WabiSabi");
+    this.log.appendLine(`${new Date().toISOString()} ${line}`);
   }
 
   private async handleUserMessage(text: string) {

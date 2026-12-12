@@ -21,6 +21,8 @@ export interface ResolvedProvider {
   bearerToken?: string;
   /** Substratum logins: the current token, refreshed when it nears expiry. */
   tokenProvider?: (force: boolean) => Promise<string | undefined>;
+  /** Why Substratum was not used although the strategy allows it. */
+  skipped?: string;
 }
 
 // ── ProviderManager ──────────────────────────────────────────────
@@ -37,16 +39,18 @@ export class ProviderManager {
 
     // Cloud-first strategies
     if (strategy === "cloud" || strategy === "hybrid-cloud-first") {
+      let skipped = "no login in ~/.wabisabi/auth.json and providers.substratum.enabled is not true in ~/.wabisabi/config.jsonc";
       if (this.config.substratumEnabled || auth.bearerToken) {
-        const ok = await this.checkSubstratum(auth);
-        if (ok) {
+        const probe = await this.probeSubstratum(auth);
+        if (probe.ok) {
           return this.substratum(auth);
         }
+        skipped = `${this.config.substratumUrl} did not accept us (${probe.detail})`;
       }
       // Fallback to Ollama
       const ollamaOk = await this.checkOllama(this.config.ollamaUrl);
       if (ollamaOk) {
-        return { type: "ollama", baseUrl: this.config.ollamaUrl };
+        return { type: "ollama", baseUrl: this.config.ollamaUrl, skipped };
       }
     }
 
@@ -111,6 +115,13 @@ export class ProviderManager {
    * pasted API key is checked as before, against /v1/models.
    */
   private async checkSubstratum(auth: { apiKey?: string; bearerToken?: string }): Promise<boolean> {
+    return (await this.probeSubstratum(auth)).ok;
+  }
+
+  /** checkSubstratum, plus what failed, for the user to see. */
+  private async probeSubstratum(
+    auth: { apiKey?: string; bearerToken?: string },
+  ): Promise<{ ok: boolean; detail: string }> {
     const url = this.config.substratumUrl.replace(/\/$/, "");
     const get = async (path: string, headers: Record<string, string>) => {
       try {
@@ -127,14 +138,15 @@ export class ProviderManager {
         token = await getFreshToken(url, true);
         status = await get("/me", { Authorization: `Bearer ${token}` });
       }
-      return status === 200;
+      return { ok: status === 200, detail: status ? `/me answered HTTP ${status}` : "/me unreachable" };
     }
     const headers: Record<string, string> = auth.bearerToken
       ? { Authorization: `Bearer ${auth.bearerToken}` }
       : auth.apiKey
         ? { "X-API-Key": auth.apiKey }
         : {};
-    return (await get("/v1/models", headers)) === 200;
+    const status = await get("/v1/models", headers);
+    return { ok: status === 200, detail: status ? `/v1/models answered HTTP ${status}` : "unreachable" };
   }
 
   private readAuthToken(): { apiKey?: string; bearerToken?: string } {
