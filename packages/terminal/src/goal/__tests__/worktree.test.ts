@@ -13,6 +13,7 @@ import { tmpdir } from "os";
 import {
   ensureWorktree,
   isGitRepo,
+  porcelainListsPath,
   removeWorktree,
   worktreeChanges,
   worktreeNames,
@@ -220,5 +221,28 @@ describe("limpieza", () => {
     const sinForce = await removeWorktree(repo, id);
     expect(sinForce.ok).toBe(false);
     expect(existsSync(res.path)).toBe(true);
+  });
+});
+
+describe("reconocer el worktree en la lista de git", () => {
+  const same = (p: string) => p;
+  const winList =
+    "worktree C:/Users/runneradmin/proyecto\nHEAD abc\nbranch refs/heads/main\n\n" +
+    "worktree C:/Users/runneradmin/.wabisabi/worktrees/s1\r\nHEAD def\r\n";
+
+  test("en Windows casa C:\\ de join con C:/ de git, sin importar mayusculas", () => {
+    const dir = "C:\\Users\\RunnerAdmin\\.wabisabi\\worktrees\\s1";
+    expect(porcelainListsPath(winList, dir, "win32", same)).toBe(true);
+  });
+
+  test("no confunde un worktree con otro que empieza igual", () => {
+    const dir = "C:\\Users\\runneradmin\\.wabisabi\\worktrees\\s";
+    expect(porcelainListsPath(winList, dir, "win32", same)).toBe(false);
+  });
+
+  test("en Linux/macOS la ruta exacta casa y las mayusculas importan", () => {
+    const list = "worktree /home/u/.wabisabi/worktrees/s1\nHEAD abc\n";
+    expect(porcelainListsPath(list, "/home/u/.wabisabi/worktrees/s1", "linux", same)).toBe(true);
+    expect(porcelainListsPath(list, "/home/u/.wabisabi/worktrees/S1", "linux", same)).toBe(false);
   });
 });

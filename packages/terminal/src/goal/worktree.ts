@@ -17,8 +17,8 @@
  */
 
 import { spawn } from "child_process";
-import { existsSync } from "fs";
-import { join } from "path";
+import { existsSync, realpathSync } from "fs";
+import { join, resolve } from "path";
 import { homedir } from "os";
 
 const GIT_TIMEOUT = 30_000;
@@ -67,6 +67,38 @@ export async function isGitRepo(cwd: string): Promise<boolean> {
   return res.code === 0 && res.stdout.trim() === "true";
 }
 
+function realOrSelf(p: string): string {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return p;
+  }
+}
+
+/** One spelling per path: git prints C:/x on Windows where `join` gives C:\x. */
+export function normalizePath(
+  p: string,
+  platform: NodeJS.Platform = process.platform,
+  real: (p: string) => string = realOrSelf,
+): string {
+  const norm = real(platform === "win32" ? p : resolve(p)).replace(/\\/g, "/").replace(/\/+$/, "");
+  return platform === "win32" ? norm.toLowerCase() : norm;
+}
+
+/** Whether `git worktree list --porcelain` output registers `dir`. */
+export function porcelainListsPath(
+  porcelain: string,
+  dir: string,
+  platform: NodeJS.Platform = process.platform,
+  real: (p: string) => string = realOrSelf,
+): boolean {
+  const want = normalizePath(dir, platform, real);
+  return porcelain
+    .split(/\r?\n/)
+    .filter((l) => l.startsWith("worktree "))
+    .some((l) => normalizePath(l.slice("worktree ".length), platform, real) === want);
+}
+
 export type EnsureResult =
   | { ok: true; path: string; branch: string; created: boolean; baseCommit: string }
   | { ok: false; error: string };
@@ -101,7 +133,7 @@ export async function ensureWorktree(projectRoot: string, sessionId: string): Pr
   // across ticks and across daemon restarts.
   if (existsSync(dir)) {
     const list = await runGit(["worktree", "list", "--porcelain"], projectRoot);
-    if (list.stdout.includes(dir)) {
+    if (porcelainListsPath(list.stdout, dir)) {
       return { ok: true, path: dir, branch, created: false, baseCommit };
     }
     // Directory left behind without a registration: git refuses to reuse it.
