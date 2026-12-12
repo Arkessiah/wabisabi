@@ -79,6 +79,7 @@ export abstract class BaseAgent {
   protected io: TerminalIO;
   private totalTokens = { prompt: 0, completion: 0, total: 0 };
   private lastPromptTokens = 0; // Last known prompt_tokens from API
+  private lastServedModel: string | undefined;
 
   constructor(opts: CLIOptions, io?: TerminalIO) {
     this.opts = opts;
@@ -1138,6 +1139,8 @@ export abstract class BaseAgent {
       };
     }
 
+    this.announceServedModel(result?.servedModel);
+
     // Track token usage
     if (result?.usage) {
       this.totalTokens.prompt += result.usage.prompt_tokens;
@@ -1154,6 +1157,17 @@ export abstract class BaseAgent {
     }
 
     return result!;
+  }
+
+  /**
+   * Say which model answered when it is not the one asked for (Substratum
+   * choosing for "auto", or a server-side substitution). Once per change.
+   */
+  private announceServedModel(served: string | undefined): void {
+    const bare = (m: string) => m.replace(/:latest$/, "");
+    if (!served || bare(served) === bare(this.client.model) || served === this.lastServedModel) return;
+    this.lastServedModel = served;
+    this.io.writeStatus(chalk.dim(`  model: ${this.client.model} → ${served}`));
   }
 
   /**

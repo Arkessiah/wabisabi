@@ -37,6 +37,9 @@ const TOOL_CALL_AS_TEXT = /<tool_call>|"name"\s*:\s*"(read|write|edit|bash|grep|
 
 const MAX_TOOL_ITERATIONS = 15;
 
+/** The model name that asks Substratum to choose the model for each request. */
+const SUBSTRATUM_AUTO_MODEL = "auto";
+
 // ── System Prompts ───────────────────────────────────────────────
 
 function getSystemPrompt(agent: AgentType, workspaceRoot: string): string {
@@ -380,6 +383,11 @@ export class ChatService {
    * on Substratum stop and ask, since the list can include paid cloud models.
    */
   private applyModel(client: LLMClient): void {
+    // "auto" asks Substratum to choose per request; it is not in /v1/models.
+    if (this.providerType === "substratum" && this.config.model === SUBSTRATUM_AUTO_MODEL) {
+      client.setModel(SUBSTRATUM_AUTO_MODEL);
+      return;
+    }
     const { model, substituted } = pickModel(this.config.model, this.availableModels);
     if (substituted && this.providerType === "substratum") {
       throw new Error(

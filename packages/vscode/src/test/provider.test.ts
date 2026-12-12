@@ -77,6 +77,13 @@ describe("ChatService model choice", () => {
     return { get modelName() { return current; }, setModel: (m: string) => (current = m) };
   };
 
+  it('takes "auto" on Substratum, where it is not listed', () => {
+    const { s } = service("auto", "substratum", ["qwen3:32b"]);
+    const c = client("auto");
+    s.applyModel(c);
+    assert.equal(c.modelName, "auto");
+  });
+
   it("uses a served model on a local Ollama and says so", () => {
     const { s, statuses } = service("llama3.2", "ollama", ["qwen2.5:7b"]);
     const c = client("llama3.2");
