@@ -1,9 +1,9 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { PluginManager } from "../index";
 import { writeFileSync, mkdirSync, existsSync, unlinkSync, rmSync } from "fs";
-import { join } from "path";
+import { join, posix, win32 } from "path";
 import { homedir } from "os";
-import { computeChecksum } from "../security";
+import { computeChecksum, isWithinDir } from "../security";
 
 const TEST_PLUGIN_BASE = join(homedir(), ".wabisabi", "plugins");
 let testCounter = 0;
@@ -256,5 +256,25 @@ export default {
     await manager.loadPlugin(pluginPath);
 
     expect(manager.listPlugins()).toEqual(["test-plugin"]);
+  });
+});
+
+describe("isWithinDir", () => {
+  test("POSIX: inside, equal, sibling with same prefix, traversal", () => {
+    const p = posix;
+    expect(isWithinDir("/h/.wabisabi/plugins", "/h/.wabisabi/plugins/x", p)).toBe(true);
+    expect(isWithinDir("/h/.wabisabi/plugins", "/h/.wabisabi/plugins", p)).toBe(true);
+    expect(isWithinDir("/h/.wabisabi/plugins", "/h/.wabisabi/plugins-evil/x", p)).toBe(false);
+    expect(isWithinDir("/h/.wabisabi/plugins", "/h/.wabisabi/plugins/../secret", p)).toBe(false);
+  });
+
+  test("Windows: backslashes, case, other drive, traversal", () => {
+    const p = win32;
+    const dir = "C:\\Users\\u\\.wabisabi\\plugins";
+    expect(isWithinDir(dir, "C:\\Users\\u\\.wabisabi\\plugins\\x", p)).toBe(true);
+    expect(isWithinDir(dir, "c:\\users\\U\\.wabisabi\\Plugins\\x", p)).toBe(true);
+    expect(isWithinDir(dir, "C:\\Users\\u\\.wabisabi\\plugins-evil\\x", p)).toBe(false);
+    expect(isWithinDir(dir, "D:\\Users\\u\\.wabisabi\\plugins\\x", p)).toBe(false);
+    expect(isWithinDir(dir, "C:\\Users\\u\\.wabisabi\\plugins\\..\\x", p)).toBe(false);
   });
 });
