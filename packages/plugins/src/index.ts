@@ -1,5 +1,6 @@
 import { readFileSync, existsSync } from "fs";
 import { join, dirname } from "path";
+import { fileURLToPath } from "url";
 import { PluginManifestSchema } from "./schemas";
 import { validatePluginPath, verifyChecksum } from "./security";
 
@@ -111,7 +112,8 @@ export class PluginManager {
 
       // Step 5: Load plugin in sandboxed Worker (CRITICA-2)
       // Security: Executes plugin code in isolated process with restricted permissions
-      const workerPath = new URL("./worker.ts", import.meta.url).pathname;
+      // fileURLToPath, not .pathname: that gives "/D:/..." on Windows and "%20" for spaces.
+      const workerPath = fileURLToPath(new URL("./worker.ts", import.meta.url));
       const worker = new Worker(workerPath);
 
       // Wait for plugin to load in worker
