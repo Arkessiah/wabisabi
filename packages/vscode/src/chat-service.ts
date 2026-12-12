@@ -8,6 +8,7 @@
 
 import { LLMClient, type ChatMessage, type StreamResult, type ToolCall, type ToolSpec } from "./llm-client";
 import { ProviderManager } from "./provider-manager";
+import { pickModel } from "./models";
 import { ToolExecutor } from "./tool-executor";
 import type { WabiSabiConfig } from "./config";
 
@@ -112,6 +113,8 @@ You have access to these tools:
 
 export class ChatService {
   private client: LLMClient | null = null;
+  /** What the connected provider serves, read once per connection. */
+  private availableModels: string[] = [];
   private providerManager: ProviderManager;
   private toolExecutor: ToolExecutor;
   private conversationHistory: ChatMessage[] = [];
@@ -287,7 +290,11 @@ export class ChatService {
     if (this.client) {
       // Verify existing client is still reachable
       const healthy = await this.client.checkHealth(3000);
-      if (healthy) return this.client;
+      if (healthy) {
+        // The model setting may have changed since the last message.
+        this.applyModel(this.client);
+        return this.client;
+      }
 
       // Provider went offline, try to re-resolve
       this.callbacks.onStatus("Provider disconnected, reconnecting...");
@@ -303,6 +310,7 @@ export class ChatService {
       model: this.config.model,
       apiKey: provider.apiKey,
       bearerToken: provider.bearerToken,
+      tokenProvider: provider.tokenProvider,
       temperature: this.config.temperature,
       maxTokens: this.config.maxTokens,
     });
@@ -314,7 +322,24 @@ export class ChatService {
       throw new Error(`Cannot reach ${provider.type} at ${provider.baseUrl}`);
     }
 
+    this.availableModels = await this.client.listModels();
+    this.applyModel(this.client);
     return this.client;
+  }
+
+  /**
+   * Ask for the configured model when the provider has it, and otherwise for
+   * one it does have, saying so: an unknown model fails every message.
+   */
+  private applyModel(client: LLMClient): void {
+    const { model, substituted } = pickModel(this.config.model, this.availableModels);
+    if (model === client.modelName) return;
+    client.setModel(model);
+    if (substituted) {
+      this.callbacks.onStatus(
+        `Model "${this.config.model}" is not available here; using "${model}". Change it with "WabiSabi: Switch Model".`,
+      );
+    }
   }
 
   /** Format connection errors into user-friendly messages. */

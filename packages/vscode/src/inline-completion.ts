@@ -8,6 +8,7 @@
 
 import * as vscode from "vscode";
 import { LLMClient, type ChatMessage } from "./llm-client";
+import { pickModel } from "./models";
 import { ProviderManager } from "./provider-manager";
 import type { WabiSabiConfig } from "./config";
 
@@ -118,17 +119,20 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
     if (this.client) return this.client;
 
     const provider = await this.providerManager.resolve();
-    this.client = new LLMClient({
+    const client = new LLMClient({
       baseUrl: provider.baseUrl,
       model: this.config.model,
       apiKey: provider.apiKey,
       bearerToken: provider.bearerToken,
+      tokenProvider: provider.tokenProvider,
       temperature: 0.2, // Low temperature for completions
       maxTokens: 128,   // Short completions
       timeoutMs: 5000,   // Fast timeout
     });
-
-    return this.client;
+    // Same rule as the chat: never ask for a model the provider does not serve.
+    client.setModel(pickModel(this.config.model, await client.listModels()).model);
+    this.client = client;
+    return client;
   }
 
   /** Reset client (e.g., when config changes). */

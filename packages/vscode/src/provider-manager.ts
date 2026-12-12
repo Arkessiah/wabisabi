@@ -6,12 +6,9 @@
  * Reads auth tokens from ~/.wabisabi/auth.json (encrypted).
  */
 
-import * as fs from "fs";
-import * as path from "path";
-import * as os from "os";
-import * as crypto from "crypto";
-import { execFileSync } from "child_process";
 import type { WabiSabiConfig } from "./config";
+import { readStoredAuth } from "./auth-store";
+import { getFreshToken } from "./token-refresh";
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -22,87 +19,8 @@ export interface ResolvedProvider {
   baseUrl: string;
   apiKey?: string;
   bearerToken?: string;
-}
-
-// ── Auth decryption ──────────────────────────────────────────────
-//
-// The CLI's AuthManager (packages/terminal/src/auth/index.ts) writes the
-// encrypted blob using whichever key path is available — OS Keychain first,
-// machine-derived PBKDF2 as fallback. The VS Code extension MUST mirror that
-// resolution order or it will fail to decrypt the file the CLI wrote and the
-// user appears "logged out" inside VS Code despite a valid session on disk.
-
-const AUTH_ALGO = "aes-256-gcm";
-const AUTH_SALT = "wabisabi-auth-v1";
-const KEYCHAIN_SERVICE = "com.wabisabi.terminal";
-const KEYCHAIN_ACCOUNT = "encryption-key";
-
-function legacyMachineKey(): Buffer {
-  const seed = `${os.hostname()}:${os.homedir()}:${process.getuid?.() ?? 0}`;
-  return crypto.pbkdf2Sync(seed, AUTH_SALT, 100_000, 32, "sha512");
-}
-
-function readKeychainKey(): Buffer | null {
-  try {
-    const platform = os.platform();
-    if (platform === "darwin") {
-      const out = execFileSync(
-        "security",
-        ["find-generic-password", "-a", KEYCHAIN_ACCOUNT, "-s", KEYCHAIN_SERVICE, "-w"],
-        { stdio: ["ignore", "pipe", "ignore"] },
-      );
-      const hex = out.toString().trim();
-      return hex ? Buffer.from(hex, "hex") : null;
-    }
-    if (platform === "linux") {
-      const out = execFileSync(
-        "secret-tool",
-        ["lookup", "service", KEYCHAIN_SERVICE, "account", KEYCHAIN_ACCOUNT],
-        { stdio: ["ignore", "pipe", "ignore"] },
-      );
-      const hex = out.toString().trim();
-      return hex ? Buffer.from(hex, "hex") : null;
-    }
-    if (platform === "win32") {
-      // Windows Credential Manager via PowerShell.
-      const cmd = `[System.Text.Encoding]::UTF8.GetString((Get-StoredCredential -Target '${KEYCHAIN_SERVICE}\\${KEYCHAIN_ACCOUNT}').Password)`;
-      const out = execFileSync("powershell", ["-NoProfile", "-Command", cmd], {
-        stdio: ["ignore", "pipe", "ignore"],
-      });
-      const hex = out.toString().trim();
-      return hex ? Buffer.from(hex, "hex") : null;
-    }
-  } catch {
-    // Keychain absent / not authorised — fall back below.
-  }
-  return null;
-}
-
-let cachedKey: Buffer | null = null;
-
-function getEncryptionKey(): Buffer {
-  if (cachedKey) return cachedKey;
-  const fromChain = readKeychainKey();
-  cachedKey = fromChain ?? legacyMachineKey();
-  return cachedKey;
-}
-
-function decryptAuth(packed: string): string | null {
-  try {
-    const [ivHex, tagHex, dataHex] = packed.split(":");
-    const decipher = crypto.createDecipheriv(
-      AUTH_ALGO,
-      getEncryptionKey(),
-      Buffer.from(ivHex, "hex"),
-    );
-    decipher.setAuthTag(Buffer.from(tagHex, "hex"));
-    return Buffer.concat([
-      decipher.update(Buffer.from(dataHex, "hex")),
-      decipher.final(),
-    ]).toString("utf-8");
-  } catch {
-    return null;
-  }
+  /** Substratum logins: the current token, refreshed when it nears expiry. */
+  tokenProvider?: (force: boolean) => Promise<string | undefined>;
 }
 
 // ── ProviderManager ──────────────────────────────────────────────
@@ -120,9 +38,9 @@ export class ProviderManager {
     // Cloud-first strategies
     if (strategy === "cloud" || strategy === "hybrid-cloud-first") {
       if (this.config.substratumEnabled || auth.bearerToken) {
-        const ok = await this.checkSubstratum(this.config.substratumUrl, auth.bearerToken);
+        const ok = await this.checkSubstratum(auth);
         if (ok) {
-          return { type: "substratum", baseUrl: this.config.substratumUrl, ...auth };
+          return this.substratum(auth);
         }
       }
       // Fallback to Ollama
@@ -141,7 +59,7 @@ export class ProviderManager {
       // Fallback to Substratum (unless pure local)
       if (strategy !== "local") {
         if (this.config.substratumEnabled || auth.bearerToken) {
-          return { type: "substratum", baseUrl: this.config.substratumUrl, ...auth };
+          return this.substratum(auth);
         }
       }
     }
@@ -152,7 +70,7 @@ export class ProviderManager {
       if (ollamaOk) {
         return { type: "ollama", baseUrl: this.config.ollamaUrl };
       }
-      return { type: "substratum", baseUrl: this.config.substratumUrl, ...auth };
+      return this.substratum(auth);
     }
 
     // Last resort: try Ollama then Substratum
@@ -161,7 +79,7 @@ export class ProviderManager {
       return { type: "ollama", baseUrl: this.config.ollamaUrl };
     }
 
-    return { type: "substratum", baseUrl: this.config.substratumUrl, ...auth };
+    return this.substratum(auth);
   }
 
   private async checkOllama(url: string): Promise<boolean> {
@@ -176,18 +94,42 @@ export class ProviderManager {
     }
   }
 
-  private async checkSubstratum(url: string, token?: string): Promise<boolean> {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3000);
-      const headers: Record<string, string> = {};
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-      const res = await fetch(`${url}/v1/models`, { signal: controller.signal, headers });
-      clearTimeout(timer);
-      return res.ok;
-    } catch {
-      return false;
+  private substratum(auth: { apiKey?: string; bearerToken?: string }): ResolvedProvider {
+    const url = this.config.substratumUrl;
+    return {
+      type: "substratum",
+      baseUrl: url,
+      ...auth,
+      tokenProvider: auth.bearerToken ? (force) => getFreshToken(url, force) : undefined,
+    };
+  }
+
+  /**
+   * Whether Substratum is up and will accept us. /v1/models answers without
+   * a token, so a login is checked against /me: an expired or revoked token
+   * must fail here, not later in the chat. API keys can only be checked by use.
+   */
+  private async checkSubstratum(auth: { apiKey?: string; bearerToken?: string }): Promise<boolean> {
+    const url = this.config.substratumUrl.replace(/\/$/, "");
+    const get = async (path: string, headers: Record<string, string>) => {
+      try {
+        const res = await fetch(`${url}${path}`, { headers, signal: AbortSignal.timeout(3000) });
+        return res.status;
+      } catch {
+        return 0;
+      }
+    };
+    if (auth.bearerToken) {
+      let token = await getFreshToken(url);
+      let status = await get("/me", { Authorization: `Bearer ${token}` });
+      if (status === 401) {
+        token = await getFreshToken(url, true);
+        status = await get("/me", { Authorization: `Bearer ${token}` });
+      }
+      return status === 200;
     }
+    const headers: Record<string, string> = auth.apiKey ? { "X-API-Key": auth.apiKey } : {};
+    return (await get("/v1/models", headers)) === 200;
   }
 
   private readAuthToken(): { apiKey?: string; bearerToken?: string } {
@@ -195,21 +137,8 @@ export class ProviderManager {
     const envKey = process.env.WABISABI_API_KEY || process.env.SUBSTRATUM_API_KEY;
     if (envKey) return { apiKey: envKey };
 
-    // Try reading encrypted auth file
-    const authPath = path.join(os.homedir(), ".wabisabi", "auth.json");
-    try {
-      if (!fs.existsSync(authPath)) return {};
-      const raw = fs.readFileSync(authPath, "utf-8");
-      if (!raw.trim()) return {};
-      const decrypted = decryptAuth(raw);
-      if (!decrypted) return {};
-      const parsed = JSON.parse(decrypted);
-      if (parsed.accessToken) {
-        return { bearerToken: parsed.accessToken };
-      }
-    } catch {
-      // Corrupt or unreadable
-    }
+    const stored = readStoredAuth();
+    if (stored?.accessToken) return { bearerToken: stored.accessToken };
     return {};
   }
 }

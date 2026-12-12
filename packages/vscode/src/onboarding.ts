@@ -8,10 +8,6 @@
 
 import * as vscode from "vscode";
 import * as fs from "fs";
-import * as path from "path";
-import * as os from "os";
-import * as crypto from "crypto";
-import { execFileSync } from "child_process";
 import {
   ONBOARDING_MARKER,
   PROVIDER_STRATEGIES,
@@ -19,9 +15,7 @@ import {
   SUBSTRATUM_API_URL,
 } from "@wabisabi/core";
 import type { WabiSabiConfig } from "./config";
-
-const WABISABI_DIR = path.join(os.homedir(), ".wabisabi");
-const AUTH_FILE = path.join(WABISABI_DIR, "auth.json");
+import { writeStoredAuth, jwtExp, WABISABI_DIR } from "./auth-store";
 
 export async function checkFirstRun(
   _context: vscode.ExtensionContext,
@@ -117,10 +111,18 @@ export async function runOnboardingVSCode(config: WabiSabiConfig): Promise<void>
 // ── Helpers ──────────────────────────────────────────────────────
 
 async function loginWithPassword(config: WabiSabiConfig): Promise<boolean> {
-  const substratumUrl =
-    config.substratumUrl ||
-    process.env.SUBSTRATUM_URL ||
-    SUBSTRATUM_API_URL;
+  // Ask for the server first: the built-in default is rarely the user's own
+  // Substratum, and signing in there just fails.
+  const entered = await vscode.window.showInputBox({
+    prompt: "Substratum server URL",
+    value: config.substratumUrl || process.env.SUBSTRATUM_URL || SUBSTRATUM_API_URL,
+    placeHolder: "http://localhost or https://your-domain",
+    ignoreFocusOut: true,
+    validateInput: (v) => (/^https?:\/\/[^\s/]+/.test(v.trim()) ? null : "Start with http:// or https://"),
+  });
+  if (!entered) return false;
+  const substratumUrl = entered.trim().replace(/\/+$/, "");
+  await config.setSubstratumUrl(substratumUrl);
 
   const email = await vscode.window.showInputBox({
     prompt: `Email to sign in at ${substratumUrl}`,
@@ -160,12 +162,12 @@ async function loginWithPassword(config: WabiSabiConfig): Promise<boolean> {
       user?: { id: string; email: string };
     };
 
-    saveEncryptedAuth({
+    writeStoredAuth({
       provider: "substratum",
       accessToken: data.token,
       refreshToken: data.refreshToken,
       sessionId: data.sessionId,
-      expiresAt: decodeJwtExp(data.token),
+      expiresAt: jwtExp(data.token),
       userId: data.user?.id,
       email: data.user?.email ?? email,
     });
@@ -189,104 +191,9 @@ async function pasteApiKey(_config: WabiSabiConfig): Promise<boolean> {
     ignoreFocusOut: true,
   });
   if (!key || key.length < 10) return false;
-  saveEncryptedAuth({
+  writeStoredAuth({
     provider: "substratum",
     accessToken: key,
   });
   return true;
-}
-
-// ── Encryption (matches packages/terminal/src/auth/index.ts) ─────
-
-const AUTH_ALGO = "aes-256-gcm";
-const AUTH_SALT = "wabisabi-auth-v1";
-const KEYCHAIN_SERVICE = "com.wabisabi.terminal";
-const KEYCHAIN_ACCOUNT = "encryption-key";
-
-function legacyMachineKey(): Buffer {
-  const seed = `${os.hostname()}:${os.homedir()}:${process.getuid?.() ?? 0}`;
-  return crypto.pbkdf2Sync(seed, AUTH_SALT, 100_000, 32, "sha512");
-}
-
-function readKeychainKey(): Buffer | null {
-  try {
-    const platform = os.platform();
-    if (platform === "darwin") {
-      const out = execFileSync(
-        "security",
-        [
-          "find-generic-password",
-          "-a",
-          KEYCHAIN_ACCOUNT,
-          "-s",
-          KEYCHAIN_SERVICE,
-          "-w",
-        ],
-        { stdio: ["ignore", "pipe", "ignore"] },
-      );
-      const hex = out.toString().trim();
-      return hex ? Buffer.from(hex, "hex") : null;
-    }
-    if (platform === "linux") {
-      const out = execFileSync(
-        "secret-tool",
-        [
-          "lookup",
-          "service",
-          KEYCHAIN_SERVICE,
-          "account",
-          KEYCHAIN_ACCOUNT,
-        ],
-        { stdio: ["ignore", "pipe", "ignore"] },
-      );
-      const hex = out.toString().trim();
-      return hex ? Buffer.from(hex, "hex") : null;
-    }
-  } catch {
-    /* keychain unavailable */
-  }
-  return null;
-}
-
-function getKey(): Buffer {
-  return readKeychainKey() ?? legacyMachineKey();
-}
-
-function encryptAuth(plain: string): string {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv(AUTH_ALGO, getKey(), iv);
-  const enc = Buffer.concat([cipher.update(plain, "utf-8"), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return `${iv.toString("hex")}:${tag.toString("hex")}:${enc.toString("hex")}`;
-}
-
-interface StoredAuth {
-  provider: string;
-  accessToken: string;
-  refreshToken?: string;
-  sessionId?: string;
-  expiresAt?: number;
-  userId?: string;
-  email?: string;
-}
-
-function saveEncryptedAuth(auth: StoredAuth): void {
-  fs.mkdirSync(WABISABI_DIR, { recursive: true });
-  const packed = encryptAuth(JSON.stringify(auth));
-  fs.writeFileSync(AUTH_FILE, packed, { encoding: "utf-8", mode: 0o600 });
-}
-
-function decodeJwtExp(token: string): number | undefined {
-  try {
-    const [, payloadB64] = token.split(".");
-    if (!payloadB64) return undefined;
-    const json = Buffer.from(
-      payloadB64.replace(/-/g, "+").replace(/_/g, "/"),
-      "base64",
-    ).toString("utf-8");
-    const obj = JSON.parse(json) as { exp?: number };
-    return obj.exp;
-  } catch {
-    return undefined;
-  }
 }
