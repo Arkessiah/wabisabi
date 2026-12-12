@@ -104,6 +104,10 @@ jobs:
       - name: Build core
         working-directory: packages/core
         run: bun run build
+      # `bun build` emits no declarations; the extension typecheck needs them.
+      - name: Generate core types
+        working-directory: packages/core
+        run: bun x tsc -p . --emitDeclarationOnly
       - name: Typecheck extension
         run: bun run typecheck
       - name: Test extension
