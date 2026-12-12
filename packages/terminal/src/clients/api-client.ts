@@ -26,6 +26,8 @@ export interface CLIOptions {
   // New provider system
   providers?: ProvidersConfig;
   provider?: "substratum" | "ollama";
+  /** Output cap per answer (config maxTokens). Unset, each server applies its own: Substratum 2048. */
+  maxTokens?: number;
 }
 
 export interface ToolCall {
@@ -133,9 +135,11 @@ export class ApiClient {
   private providerAvailable = false;
   private forcedProvider: ProviderType | null = null;
   model: string;
+  private maxTokens: number | undefined;
 
   constructor(options: CLIOptions) {
     this.model = options?.model || "llama3.2";
+    this.maxTokens = options?.maxTokens;
     this.apiKey =
       options?.apiKey ||
       process.env.WABISABI_API_KEY ||
@@ -410,6 +414,10 @@ export class ApiClient {
     throw lastError;
   }
 
+  private outputCap(): { max_tokens?: number } {
+    return this.maxTokens ? { max_tokens: this.maxTokens } : {};
+  }
+
   async chat(prompt: string): Promise<string> {
     const url = await this.getProviderUrl();
     const headers = await this.getHeaders();
@@ -422,6 +430,7 @@ export class ApiClient {
           model: this.model,
           messages: [{ role: "user", content: prompt }],
           stream: false,
+          ...this.outputCap(),
         }),
       },
     );
@@ -442,6 +451,7 @@ export class ApiClient {
       model: this.model,
       messages,
       stream: false,
+      ...this.outputCap(),
     };
 
     if (tools.length > 0) {
@@ -508,6 +518,7 @@ export class ApiClient {
       model: this.model,
       messages,
       stream: true,
+      ...this.outputCap(),
     };
 
     if (tools.length > 0) {
