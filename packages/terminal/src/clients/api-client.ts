@@ -124,6 +124,27 @@ function formatNetworkError(error: unknown, providerUrl: string): string {
 
 // ── Client ─────────────────────────────────────────────────────
 
+export interface BillingInfo {
+  planId: string | null;
+  balance: string | null;
+  tokensUsedThisPeriod: number | null;
+  includedTokensRemaining: number | null;
+  canMakeRequests: boolean | null;
+}
+
+export function parseBillingInfo(data: unknown): BillingInfo {
+  const d = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+  return {
+    planId: str(d.planId),
+    balance: str(d.creditBalanceFormatted),
+    tokensUsedThisPeriod: num(d.tokensUsedThisPeriod),
+    includedTokensRemaining: num(d.includedTokensRemaining),
+    canMakeRequests: typeof d.canMakeRequests === "boolean" ? d.canMakeRequests : null,
+  };
+}
+
 export class ApiClient {
   private substratumUrl: string;
   private substratumEnabled: boolean;
@@ -668,7 +689,11 @@ export class ApiClient {
     return data.response || "No response";
   }
 
-  async getBillingInfo(): Promise<{ tokensUsed: number; tokensRemaining: number; dailyLimit: number } | null> {
+  /**
+   * The account as Substratum reports it (GET /v1/billing). A field it does not
+   * send is null, never 0: a made-up zero reads as "nothing left".
+   */
+  async getBillingInfo(): Promise<BillingInfo | null> {
     try {
       const headers = await this.getHeaders();
       const controller = new AbortController();
@@ -679,12 +704,7 @@ export class ApiClient {
       });
       clearTimeout(timeout);
       if (!res.ok) return null;
-      const data = await res.json();
-      return {
-        tokensUsed: data.tokensUsed ?? 0,
-        tokensRemaining: data.tokensRemaining ?? 0,
-        dailyLimit: data.dailyLimit ?? 0,
-      };
+      return parseBillingInfo(await res.json());
     } catch {
       return null;
     }
