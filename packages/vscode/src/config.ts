@@ -102,6 +102,10 @@ export class WabiSabiConfig {
     vscode.workspace.getConfiguration("wabisabi").update("model", model, true);
   }
 
+  setSubstratumUrl(url: string): Thenable<void> {
+    return vscode.workspace.getConfiguration("wabisabi").update("substratumUrl", url, true);
+  }
+
   setStrategy(strategy: string) {
     vscode.workspace.getConfiguration("wabisabi").update("providerStrategy", strategy, true);
   }

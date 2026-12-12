@@ -57,6 +57,12 @@ export interface LLMClientOptions {
   model: string;
   apiKey?: string;
   bearerToken?: string;
+  /**
+   * Called before every request for the current bearer token, so a long VS
+   * Code session keeps working when the token is refreshed. `force` asks for
+   * a refresh after the server answered 401. Takes precedence over bearerToken.
+   */
+  tokenProvider?: (force: boolean) => Promise<string | undefined>;
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
@@ -69,6 +75,7 @@ export class LLMClient {
   private model: string;
   private apiKey?: string;
   private bearerToken?: string;
+  private tokenProvider?: (force: boolean) => Promise<string | undefined>;
   private temperature: number;
   private maxTokens: number;
   private timeoutMs: number;
@@ -78,22 +85,58 @@ export class LLMClient {
     this.model = opts.model;
     this.apiKey = opts.apiKey;
     this.bearerToken = opts.bearerToken;
+    this.tokenProvider = opts.tokenProvider;
     this.temperature = opts.temperature ?? 0.7;
     this.maxTokens = opts.maxTokens ?? 4096;
     this.timeoutMs = opts.timeoutMs ?? 120_000;
   }
 
-  private getHeaders(): Record<string, string> {
+  get modelName(): string {
+    return this.model;
+  }
+
+  setModel(model: string): void {
+    this.model = model;
+  }
+
+  private async getHeaders(forceRefresh = false): Promise<Record<string, string>> {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "text/event-stream",
     };
-    if (this.bearerToken) {
-      headers["Authorization"] = `Bearer ${this.bearerToken}`;
+    const bearer = this.tokenProvider ? await this.tokenProvider(forceRefresh) : this.bearerToken;
+    if (bearer) {
+      headers["Authorization"] = `Bearer ${bearer}`;
     } else if (this.apiKey) {
       headers["X-API-Key"] = this.apiKey;
     }
     return headers;
+  }
+
+  /**
+   * fetch with the auth headers. On a 401 with a token provider, refreshes the
+   * token once and repeats the request: nothing has been streamed yet, so the
+   * retry is safe.
+   */
+  private async authedFetch(url: string, init: RequestInit): Promise<Response> {
+    const first = await fetch(url, { ...init, headers: await this.getHeaders() });
+    if (first.status !== 401 || !this.tokenProvider) return first;
+    await first.body?.cancel().catch(() => {});
+    return fetch(url, { ...init, headers: await this.getHeaders(true) });
+  }
+
+  /** Model ids the provider serves (GET /v1/models); empty when it cannot say. */
+  async listModels(timeoutMs = 5000): Promise<string[]> {
+    try {
+      const res = await this.authedFetch(`${this.baseUrl}/v1/models`, {
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) return [];
+      const data = (await res.json()) as { data?: Array<{ id?: unknown }> };
+      return (data.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === "string");
+    } catch {
+      return [];
+    }
   }
 
   /**
@@ -103,9 +146,8 @@ export class LLMClient {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
-      const res = await fetch(`${this.baseUrl}/v1/models`, {
+      const res = await this.authedFetch(`${this.baseUrl}/v1/models`, {
         signal: controller.signal,
-        headers: this.getHeaders(),
       });
       clearTimeout(timer);
       return res.ok;
@@ -148,9 +190,8 @@ export class LLMClient {
 
     let response: Response;
     try {
-      response = await fetch(url, {
+      response = await this.authedFetch(url, {
         method: "POST",
-        headers: this.getHeaders(),
         body: JSON.stringify(body),
         signal: combinedSignal,
       });
@@ -282,9 +323,8 @@ export class LLMClient {
       body.tools = tools;
     }
 
-    const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+    const response = await this.authedFetch(`${this.baseUrl}/v1/chat/completions`, {
       method: "POST",
-      headers: this.getHeaders(),
       body: JSON.stringify(body),
     });
 

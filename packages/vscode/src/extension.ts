@@ -13,6 +13,24 @@ import { StatusBarManager } from "./status-bar";
 import { InlineCompletionProvider } from "./inline-completion";
 import { WabiSabiConfig } from "./config";
 import { checkFirstRun } from "./onboarding";
+import { ProviderManager } from "./provider-manager";
+import { LLMClient } from "./llm-client";
+
+async function listProviderModels(config: WabiSabiConfig): Promise<string[]> {
+  try {
+    const provider = await new ProviderManager(config).resolve();
+    const client = new LLMClient({
+      baseUrl: provider.baseUrl,
+      model: config.model,
+      apiKey: provider.apiKey,
+      bearerToken: provider.bearerToken,
+      tokenProvider: provider.tokenProvider,
+    });
+    return await client.listModels();
+  } catch {
+    return [];
+  }
+}
 
 let statusBar: StatusBarManager;
 
@@ -66,10 +84,17 @@ export async function activate(context: vscode.ExtensionContext) {
     }),
 
     vscode.commands.registerCommand("wabisabi.switchModel", async () => {
-      const model = await vscode.window.showInputBox({
-        prompt: "Enter model name",
-        value: config.model,
-      });
+      // Offer what the provider actually serves; type a name only when it cannot say.
+      const models = await listProviderModels(config);
+      const model = models.length
+        ? (await vscode.window.showQuickPick(
+            models.map((id) => ({ label: id, description: id === config.model ? "current" : undefined })),
+            { placeHolder: "Select model" },
+          ))?.label
+        : await vscode.window.showInputBox({
+            prompt: "Enter model name (the provider did not list its models)",
+            value: config.model,
+          });
       if (model) {
         config.setModel(model);
         statusBar.update();
