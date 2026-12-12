@@ -8,7 +8,6 @@ triggers: provider, proveedor, routing, enrutado, modelo, model, fallback, strea
 
 ## Dónde vive
 
-- `packages/terminal/src/routing/index.ts` — clasificación de tarea y scoring (TheOracle).
 - `packages/terminal/src/clients/api-client.ts` — cliente OpenAI-compatible con SSE.
 - `packages/terminal/src/clients/ollama-cluster.ts` — cluster de nodos Ollama.
 - `packages/terminal/src/config/schema.ts` — esquema de proveedores y estrategia.
@@ -17,15 +16,18 @@ triggers: provider, proveedor, routing, enrutado, modelo, model, fallback, strea
   `empty-output` / `invalid-output`, y **no** se debe colapsar a `null` en llamantes que actuen
   sobre la respuesta.
 
-## Orden de resolución (no lo alteres sin pedirlo)
+## Qué modelo responde (no lo alteres sin pedirlo)
 
-1. Heurística local: clasificar tarea (`code` | `search` | `analysis` | `general`) → scoring → mejor match.
-2. Remoto vía Substratum: `/v1/route` cuando está disponible.
-3. Fallback: el modelo configurado por defecto.
+- wabisabi **no enruta**: usa el modelo configurado (`--model` > config > `llama3.2`).
+- El routing es de **Substratum**: con `model: "auto"` elige él en cada petición y devuelve el
+  elegido en `x-routed-model`. El CLI lo anuncia y la extensión lo traza.
+- `"auto"` solo vale contra Substratum: el CLI lo rechaza con un mensaje claro si la petición
+  iría a Ollama, y la extensión lo acepta con Substratum aunque no salga en `/v1/models`.
+- Decidido por el usuario el 2026-12-12: se retiró el `ModelRouter` local, que nunca estuvo
+  conectado al CLI, y su llamada a `/v1/route`, que Substratum no tiene.
 
 La estrategia (`providerStrategy`: `local` / `cluster` / `cloud` / `hybrid-*`) decide **qué
-proveedores entran en juego**; el router decide **cuál dentro de los permitidos**. No mezcles
-las dos responsabilidades en el mismo sitio.
+proveedor** atiende; el modelo dentro de Substratum lo decide Substratum.
 
 ## Reglas duras
 

@@ -82,15 +82,18 @@ Orquesta varios agentes para tareas complejas.
 - **Dependencias**: tasks con `dependsOn` para ejecución ordenada
 - **CLI**: `wabisabi collab "descripción de tarea compleja"`
 
-## Model Routing (TheOracle)
+## Qué modelo responde
 
-El router clasifica la tarea automáticamente en `code` (generación, debug, refactoring),
-`search` (búsqueda, exploración), `analysis` (arquitectura, planning, review) o `general`.
+wabisabi no enruta por su cuenta: usa el modelo configurado (`--model`, si no el de
+`~/.wabisabi/config.jsonc`, si no `llama3.2`).
 
-Orden de resolución:
-1. **Heurística local** — clasificar tarea → scoring de modelos → mejor match.
-2. **Remoto vía Substratum** — endpoint `/v1/route` cuando está disponible.
-3. **Fallback** — modelo configurado por defecto.
+El routing lo hace **Substratum**. Con `"model": "auto"` elige el modelo en cada petición y lo
+devuelve en la cabecera `x-routed-model`; el CLI avisa del modelo elegido y la extensión lo
+anota en su canal de salida. `"auto"` solo funciona contra Substratum: contra Ollama el CLI lo
+rechaza con un mensaje que dice qué cambiar.
+
+El antiguo router local (TheOracle en `routing/`) se retiró el 2026-12-12: nunca estuvo
+conectado al CLI y su endpoint remoto, `/v1/route`, no existe en Substratum.
 
 ## Gestión automática de contexto
 
