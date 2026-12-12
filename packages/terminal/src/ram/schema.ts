@@ -80,7 +80,7 @@ export const RamSchema = z.object({
   activeFiles: z.array(ActiveFileSchema).default([]),
   activeTasks: z.array(ActiveTaskSchema).default([]),
   experiments: z.array(ExperimentEntrySchema).default([]),
-  deviceProfile: DeviceProfileSchema.default({}),
+  deviceProfile: DeviceProfileSchema.prefault({}),
   lastSessionSummary: z.string().nullable().default(null),
 });
 

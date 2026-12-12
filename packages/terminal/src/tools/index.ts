@@ -312,13 +312,13 @@ function zodFieldToJson(field: z.ZodType): object {
     return { type: "boolean", description: field.description || "" };
   }
   if (field instanceof z.ZodOptional) {
-    return zodFieldToJson(field.unwrap());
+    return zodFieldToJson(field.unwrap() as z.ZodType);
   }
   if (field instanceof z.ZodDefault) {
-    return zodFieldToJson(field.removeDefault());
+    return zodFieldToJson(field.unwrap() as z.ZodType);
   }
   if (field instanceof z.ZodArray) {
-    return { type: "array", items: zodFieldToJson(field.element) };
+    return { type: "array", items: zodFieldToJson(field.element as z.ZodType) };
   }
   return { type: "string" };
 }
