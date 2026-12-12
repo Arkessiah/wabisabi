@@ -115,6 +115,7 @@ export class ChatService {
   private client: LLMClient | null = null;
   /** What the connected provider serves, read once per connection. */
   private availableModels: string[] = [];
+  private providerType: "ollama" | "substratum" = "ollama";
   private providerManager: ProviderManager;
   private toolExecutor: ToolExecutor;
   private conversationHistory: ChatMessage[] = [];
@@ -322,17 +323,29 @@ export class ChatService {
       throw new Error(`Cannot reach ${provider.type} at ${provider.baseUrl}`);
     }
 
+    this.providerType = provider.type;
     this.availableModels = await this.client.listModels();
-    this.applyModel(this.client);
+    try {
+      this.applyModel(this.client);
+    } catch (err) {
+      this.client = null;
+      throw err;
+    }
     return this.client;
   }
 
   /**
-   * Ask for the configured model when the provider has it, and otherwise for
-   * one it does have, saying so: an unknown model fails every message.
+   * Ask for the configured model when the provider has it. Otherwise, on a
+   * local Ollama (free, nothing leaves the machine) use one it has and say so;
+   * on Substratum stop and ask, since the list can include paid cloud models.
    */
   private applyModel(client: LLMClient): void {
     const { model, substituted } = pickModel(this.config.model, this.availableModels);
+    if (substituted && this.providerType === "substratum") {
+      throw new Error(
+        `Model "${this.config.model}" is not available on this server. Choose one with "WabiSabi: Switch Model" (available: ${this.availableModels.slice(0, 8).join(", ")}).`,
+      );
+    }
     if (model === client.modelName) return;
     client.setModel(model);
     if (substituted) {
@@ -345,6 +358,9 @@ export class ChatService {
   /** Format connection errors into user-friendly messages. */
   private formatConnectionError(err: any): string {
     const msg = err.message || String(err);
+    if (msg.startsWith("Model \"")) {
+      return msg;
+    }
     if (msg.includes("Cannot reach")) {
       return `Provider offline: ${msg}. Check that Ollama is running or Substratum credentials are valid.`;
     }
@@ -361,7 +377,7 @@ export class ChatService {
       return "Request cancelled.";
     }
     if (msg.includes("HTTP 401") || msg.includes("HTTP 403")) {
-      return "Authentication failed. Check your API key or bearer token.";
+      return 'Authentication failed: your sign-in has expired or was revoked. Run "WabiSabi: Run Onboarding" to sign in again.';
     }
     if (msg.includes("HTTP 429")) {
       return "Rate limited. Wait a moment and try again.";
