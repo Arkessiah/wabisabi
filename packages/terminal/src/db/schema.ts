@@ -13,7 +13,7 @@ export const ConversationRecordSchema = z.object({
     role: z.enum(['system', 'user', 'assistant', 'tool']),
     content: z.string(),
     timestamp: z.number(),
-    metadata: z.record(z.any()).optional(),
+    metadata: z.record(z.string(), z.any()).optional(),
   })),
   created: z.number(),
   updated: z.number(),
@@ -24,7 +24,7 @@ export const EmbeddingRecordSchema = z.object({
   id: z.string(),
   content: z.string(),
   vector: z.array(z.number()),
-  metadata: z.record(z.any()).optional(),
+  metadata: z.record(z.string(), z.any()).optional(),
   created: z.number(),
 });
 

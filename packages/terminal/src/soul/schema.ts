@@ -118,10 +118,10 @@ export const SoulSchema = z.object({
     createdAt: z.string(),
     updatedAt: z.string(),
   }),
-  preferences: UserPreferencesSchema.default({}),
-  usagePatterns: UsagePatternsSchema.default({}),
-  learnings: LearningsSchema.default({}),
-  feedback: FeedbackSchema.default({}),
+  preferences: UserPreferencesSchema.prefault({}),
+  usagePatterns: UsagePatternsSchema.prefault({}),
+  learnings: LearningsSchema.prefault({}),
+  feedback: FeedbackSchema.prefault({}),
 });
 
 // ── Types ────────────────────────────────────────────────────

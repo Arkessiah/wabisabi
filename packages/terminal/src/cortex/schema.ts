@@ -27,7 +27,7 @@ export const CortexConfigSchema = z.object({
   endpoint: z.string().optional(),
   /** Hard timeout in ms for any Cortex call */
   timeout: z.number().default(3000),
-  thresholds: CortexThresholdsSchema.default({}),
+  thresholds: CortexThresholdsSchema.prefault({}),
 });
 
 // ── Result Types ───────────────────────────────────────────

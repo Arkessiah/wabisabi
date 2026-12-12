@@ -60,8 +60,8 @@ export const SubstratumProviderSchema = z.object({
 });
 
 export const ProvidersSchema = z.object({
-  substratum: SubstratumProviderSchema.default({}),
-  ollama: OllamaProviderSchema.default({}),
+  substratum: SubstratumProviderSchema.prefault({}),
+  ollama: OllamaProviderSchema.prefault({}),
 });
 
 // ── Global Config ──────────────────────────────────────────────
@@ -89,7 +89,7 @@ export const GlobalConfigSchema = z.object({
   privacy: z
     .enum(["local", "hybrid", "semi", "full"])
     .default("hybrid"),
-  tools: ToolPermissionsSchema.default({}),
+  tools: ToolPermissionsSchema.prefault({}),
   defaultAgent: z
     .enum(["build", "plan", "search"])
     .default("build"),

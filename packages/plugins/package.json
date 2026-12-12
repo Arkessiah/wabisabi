@@ -12,5 +12,8 @@
     "plugins",
     "extensibility",
     "wabisabi"
-  ]
+  ],
+  "dependencies": {
+    "zod": "^4.6.6"
+  }
 }

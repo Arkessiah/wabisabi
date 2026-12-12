@@ -31,7 +31,7 @@ export const PluginManifestSchema = z.object({
 
   // Plugin files
   entry: z.string().default("index.js"),
-  dependencies: z.record(z.string()).optional(),
+  dependencies: z.record(z.string(), z.string()).optional(),
 });
 
 export type PluginManifest = z.infer<typeof PluginManifestSchema>;
