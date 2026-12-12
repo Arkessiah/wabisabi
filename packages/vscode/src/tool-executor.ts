@@ -19,7 +19,7 @@ export interface ToolResult {
   output: string;
 }
 
-type AgentType = "build" | "plan" | "search";
+export type AgentType = "build" | "plan" | "search";
 
 // ── Path security ────────────────────────────────────────────────
 
@@ -43,7 +43,21 @@ function addLineNumbers(content: string, offset = 0): string {
 export class ToolExecutor {
   constructor(private workspaceRoot: string) {}
 
-  async execute(name: string, argsJson: string): Promise<ToolResult> {
+  /**
+   * The agent's tool list is enforced here, not only by what the model is
+   * shown: a model can name a tool it was never offered.
+   */
+  async execute(name: string, argsJson: string, agent: AgentType): Promise<ToolResult> {
+    const exists = this.getToolSpecs("build").some((spec) => spec.function.name === name);
+    if (!exists) return { title: name, output: `Unknown tool: ${name}` };
+    const allowed = this.getToolSpecs(agent).some((spec) => spec.function.name === name);
+    if (!allowed) {
+      return {
+        title: name,
+        output: `Error: the ${agent.toUpperCase()} agent cannot use "${name}" (read-only). Switch to BUILD to make changes.`,
+      };
+    }
+
     let args: any;
     try {
       args = JSON.parse(argsJson);

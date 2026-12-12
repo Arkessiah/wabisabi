@@ -86,6 +86,10 @@ export class ChatProvider implements vscode.WebviewViewProvider {
       onStatus: (text) => this.postMessage({ type: "status", text }),
       onToolCall: (name, status) => this.postMessage({ type: "tool", name, status }),
       onError: (error) => this.postMessage({ type: "response", text: `Error: ${error}` }),
+      onNotice: (text) => {
+        this.postMessage({ type: "status", text });
+        vscode.window.showWarningMessage(`WabiSabi: ${text}`);
+      },
     });
 
     return this.chatService;
