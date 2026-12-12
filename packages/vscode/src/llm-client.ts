@@ -50,6 +50,8 @@ export interface StreamResult {
   tool_calls: ToolCall[];
   finish_reason: string;
   usage?: TokenUsage;
+  /** The model that answered, as the server reports it (may differ from the one asked for). */
+  servedModel?: string;
 }
 
 export interface LLMClientOptions {
@@ -224,6 +226,9 @@ export class LLMClient {
     >();
     let finishReason = "stop";
     let usage: TokenUsage | undefined;
+    // Substratum names the model it routed to; every OpenAI-compatible server
+    // also names it in each chunk.
+    let servedModel = response.headers.get("x-routed-model") || undefined;
 
     try {
       while (true) {
@@ -254,6 +259,9 @@ export class LLMClient {
 
           if (chunk.usage) {
             usage = chunk.usage as TokenUsage;
+          }
+          if (!servedModel && typeof chunk.model === "string" && chunk.model) {
+            servedModel = chunk.model;
           }
 
           if (!delta) continue;
@@ -304,6 +312,7 @@ export class LLMClient {
       tool_calls: toolCalls,
       finish_reason: finishReason,
       usage,
+      servedModel,
     };
   }
 
