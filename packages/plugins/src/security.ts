@@ -1,5 +1,6 @@
 import { createHash } from "crypto";
 import { readFileSync, existsSync } from "fs";
+import * as path from "path";
 import { resolve, join, normalize } from "path";
 import { homedir } from "os";
 
@@ -11,6 +12,17 @@ const ALLOWED_PLUGIN_DIRS = [
   join(homedir(), ".wabisabi", "plugins"),
   join(process.cwd(), ".wabisabi", "plugins"),
 ];
+
+/**
+ * Whether `target` is `dir` or inside it. Uses `relative`, not a string prefix
+ * with "/", so it holds on Windows ("\\" separators, case-insensitive, other
+ * drives) as well as on POSIX. `p` is injectable to test the Windows rules.
+ */
+export function isWithinDir(dir: string, target: string, p: path.PlatformPath = path): boolean {
+  const rel = p.relative(p.resolve(dir), p.resolve(target));
+  if (rel === "") return true;
+  return rel !== ".." && !rel.startsWith(".." + p.sep) && !p.isAbsolute(rel);
+}
 
 /**
  * Validates that a plugin path is within allowed directories
@@ -27,10 +39,7 @@ export function validatePluginPath(pluginPath: string): { valid: boolean; error?
     const normalized = normalize(resolve(pluginPath));
 
     // Check if it's within any allowed directory
-    const isAllowed = ALLOWED_PLUGIN_DIRS.some((allowedDir) => {
-      const normalizedAllowed = normalize(resolve(allowedDir));
-      return normalized.startsWith(normalizedAllowed + "/") || normalized === normalizedAllowed;
-    });
+    const isAllowed = ALLOWED_PLUGIN_DIRS.some((allowedDir) => isWithinDir(allowedDir, normalized));
 
     if (!isAllowed) {
       return {
