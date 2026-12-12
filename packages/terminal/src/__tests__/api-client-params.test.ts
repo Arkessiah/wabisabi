@@ -44,6 +44,52 @@ describe("output cap", () => {
   });
 });
 
+describe('model "auto" (Substratum chooses)', () => {
+  let server: ReturnType<typeof Bun.serve>;
+  const asked: unknown[] = [];
+
+  beforeAll(() => {
+    server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        if (req.method === "GET") return Response.json({ data: [{ id: "auto" }], models: [{ name: "m" }] });
+        asked.push(((await req.json()) as { model: unknown }).model);
+        const chunk = { model: "ignored-when-routed", choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] };
+        return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+          headers: { "Content-Type": "text/event-stream", "x-routed-model": "qwen3:32b" },
+        });
+      },
+    });
+  });
+  afterAll(() => server.stop(true));
+
+  const drain = async (client: ApiClient) => {
+    try {
+      const stream = client.chatWithToolsStream([{ role: "user", content: "hi" }], []);
+      let step = await stream.next();
+      while (!step.done) step = await stream.next();
+      return step.value;
+    } finally {
+      client.destroy();
+    }
+  };
+
+  it("is sent to Substratum as is, and the routed model comes back", async () => {
+    asked.length = 0;
+    const url = `http://localhost:${server.port}`;
+    const result = await drain(new ApiClient({ model: "auto", substratum: url, provider: "substratum" }));
+    expect(asked).toEqual(["auto"]);
+    expect(result.servedModel).toBe("qwen3:32b");
+  });
+
+  it("is refused before reaching Ollama, which does not know it", async () => {
+    asked.length = 0;
+    const client = new ApiClient({ model: "auto", ollama: `http://localhost:${server.port}`, provider: "ollama" });
+    await expect(drain(client)).rejects.toThrow(/Model "auto" lets Substratum choose the model/);
+    expect(asked).toEqual([]);
+  });
+});
+
 describe("parseBillingInfo", () => {
   it("reads Substratum's account fields", () => {
     expect(

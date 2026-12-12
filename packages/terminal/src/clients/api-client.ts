@@ -87,7 +87,12 @@ export interface StreamResult {
   tool_calls: ToolCall[];
   finish_reason: string;
   usage?: TokenUsage;
+  /** The model that answered: Substratum's choice for "auto", else what the server reports. */
+  servedModel?: string;
 }
+
+/** The model name that asks Substratum to choose the model for each request. */
+export const SUBSTRATUM_AUTO_MODEL = "auto";
 
 // ── Retry & Timeout ───────────────────────────────────────────
 
@@ -435,12 +440,27 @@ export class ApiClient {
     throw lastError;
   }
 
+  /**
+   * The chat URL for this request. "auto" is a Substratum feature: sent to
+   * Ollama it would fail as an unknown model, so say what to change instead.
+   */
+  private async chatUrl(): Promise<string> {
+    const url = await this.getProviderUrl();
+    if (this.model === SUBSTRATUM_AUTO_MODEL && url !== `${this.substratumUrl}/v1/chat/completions`) {
+      throw new Error(
+        `Model "auto" lets Substratum choose the model, but this request would go to Ollama (${url}). ` +
+          `Enable Substratum (providers.substratum.enabled, or --provider substratum) or set a concrete model.`,
+      );
+    }
+    return url;
+  }
+
   private outputCap(): { max_tokens?: number } {
     return this.maxTokens ? { max_tokens: this.maxTokens } : {};
   }
 
   async chat(prompt: string): Promise<string> {
-    const url = await this.getProviderUrl();
+    const url = await this.chatUrl();
     const headers = await this.getHeaders();
     const response = await this.fetchRetry(
       url,
@@ -480,7 +500,7 @@ export class ApiClient {
     }
 
     try {
-      const url = await this.getProviderUrl();
+      const url = await this.chatUrl();
       const headers = await this.getHeaders();
       const response = await this.fetchRetry(
         url,
@@ -546,7 +566,7 @@ export class ApiClient {
       body.tools = tools;
     }
 
-    const url = await this.getProviderUrl();
+    const url = await this.chatUrl();
     const headers = await this.getHeaders();
     const response = await this.fetchRetry(
       url,
@@ -577,6 +597,8 @@ export class ApiClient {
     >();
     let finishReason = "stop";
     let usage: TokenUsage | undefined;
+    // Substratum names the model it routed "auto" to; servers also name it per chunk.
+    let servedModel = response.headers.get("x-routed-model") || undefined;
 
     try {
       while (true) {
@@ -607,6 +629,9 @@ export class ApiClient {
           const reason = chunk.choices?.[0]?.finish_reason;
           if (reason) finishReason = reason;
 
+          if (!servedModel && typeof chunk.model === "string" && chunk.model) {
+            servedModel = chunk.model;
+          }
           if (chunk.usage) {
             usage = chunk.usage as TokenUsage;
           }
@@ -658,6 +683,7 @@ export class ApiClient {
       tool_calls: toolCalls,
       finish_reason: finishReason,
       usage,
+      servedModel,
     };
   }
 
