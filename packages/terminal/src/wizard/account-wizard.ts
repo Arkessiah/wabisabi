@@ -100,7 +100,7 @@ export async function accountProfile(): Promise<void> {
 
   try {
     const { authManager } = await import("../auth/index.js");
-    const headers = authManager.getAuthHeaders();
+    const headers = await authManager.getAuthHeaders();
 
     if (!headers.Authorization && !headers["X-API-Key"]) {
       console.log(chalk.yellow("  Not logged in. Run: wabi login"));
@@ -108,7 +108,7 @@ export async function accountProfile(): Promise<void> {
     }
 
     const res = await fetch(`${WEB_BASE}/api/v1/profile`, {
-      headers: headers as Record<string, string>,
+      headers,
     });
 
     if (res.ok) {
@@ -192,11 +192,11 @@ async function contributeTokens(): Promise<void> {
 
   try {
     const { authManager } = await import("../auth/index.js");
-    const headers = authManager.getAuthHeaders();
+    const headers = await authManager.getAuthHeaders();
 
     const res = await fetch(`${WEB_BASE}/api/v1/billing/contribute`, {
       method: "POST",
-      headers: { ...headers as Record<string, string>, "Content-Type": "application/json" },
+      headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({ amount: numAmount }),
     });
 
