@@ -42,6 +42,19 @@ const LOGIN_URL = `${WEB_URL}/login`;
 
 // ── Helpers ────────────────────────────────────────────────────
 
+/**
+ * Server the user logs into: SUBSTRATUM_URL env, then the configured URL,
+ * then the public API. Every login path must use this, or a self-hosted
+ * server gets replaced by the public one on save.
+ */
+export function resolveSubstratumUrl(): string {
+  const url =
+    process.env.SUBSTRATUM_URL ||
+    configManager.getProviders().substratum.url ||
+    SUBSTRATUM_URL;
+  return url.replace(/\/+$/, "");
+}
+
 export function isFirstRun(): boolean {
   return !existsSync(ONBOARDING_MARKER);
 }
@@ -224,10 +237,7 @@ async function loginWithPassword(locale: string): Promise<boolean> {
 
   // Allow override via env so the user can target their local stack without
   // editing config first. Falls back to the public Substratum API.
-  const substratumUrl =
-    process.env.SUBSTRATUM_URL ||
-    configManager.getProviders().substratum.url ||
-    SUBSTRATUM_URL;
+  const substratumUrl = resolveSubstratumUrl();
 
   console.log("");
   console.log(chalk.dim(t(locale,
@@ -328,11 +338,13 @@ async function requestAndSaveToken(locale: string): Promise<boolean> {
     return false;
   }
 
+  const substratumUrl = resolveSubstratumUrl();
+
   // Validate token against Substratum API
   console.log(chalk.dim(t(locale, "  Verificando token...", "  Verifying token...")));
 
   try {
-    const res = await fetch(`${SUBSTRATUM_URL}/v1/models`, {
+    const res = await fetch(`${substratumUrl}/v1/models`, {
       headers: { "Authorization": `Bearer ${token.trim()}` },
       signal: AbortSignal.timeout(5000),
     });
@@ -365,7 +377,7 @@ async function requestAndSaveToken(locale: string): Promise<boolean> {
   const providers = configManager.getProviders();
   providers.substratum.apiKey = token.trim();
   providers.substratum.enabled = true;
-  providers.substratum.url = SUBSTRATUM_URL;
+  providers.substratum.url = substratumUrl;
   configManager.update("providers", providers, "global");
   console.log(chalk.green(t(locale, "  + Token guardado", "  + Token saved")));
 
@@ -480,7 +492,7 @@ async function setupProviders(strategy: string, locale: string): Promise<Provide
   return {
     substratum: {
       enabled: needsSubstratum,
-      url: existingProviders.substratum.url || SUBSTRATUM_URL,
+      url: resolveSubstratumUrl(),
       apiKey: existingProviders.substratum.apiKey,
     },
     ollama: ollamaConfig,
