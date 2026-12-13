@@ -47,6 +47,8 @@ export interface AskOracleOptions {
   maxTokens?: number;
   /** Whole-run limit. The server gives each model 2 minutes. */
   timeoutMs?: number;
+  /** Limit to reach the server and get its first answer. */
+  connectTimeoutMs?: number;
   signal?: AbortSignal;
 }
 
@@ -112,13 +114,35 @@ export async function askOracle(
   onEvent?: (e: OracleEvent) => void,
 ): Promise<OracleAnswer> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 10 * 60_000);
   opts.signal?.addEventListener("abort", () => controller.abort(), { once: true });
 
+  // Deadlines are a race, not only the abort: Bun (1.2) does not reject a
+  // fetch still connecting to an unreachable host when it is aborted, and
+  // the command would hang. The run as a whole races the same way.
+  const deadline = (ms: number, message: string) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const promise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new OracleError(message));
+      }, ms);
+    });
+    promise.catch(() => {});
+    return { promise, cancel: () => clearTimeout(timer) };
+  };
+  const total = deadline(opts.timeoutMs ?? 10 * 60_000, "The Oracle took too long and the request was cancelled.");
   try {
+    return await Promise.race([run(), total.promise]);
+  } finally {
+    total.cancel();
+  }
+
+  async function run(): Promise<OracleAnswer> {
+    const url = resolveSubstratumUrl();
+    const connect = deadline(opts.connectTimeoutMs ?? 15_000, `Could not reach Substratum at ${url} (no answer in time).`);
     let res: Response;
     try {
-      res = await fetch(`${resolveSubstratumUrl()}/v1/oracle`, {
+      const request = fetch(`${url}/v1/oracle`, {
         method: "POST",
         headers: await authHeaders(),
         body: JSON.stringify({
@@ -130,10 +154,15 @@ export async function askOracle(
         }),
         signal: controller.signal,
       });
+      res = await Promise.race([request, connect.promise]);
     } catch (e) {
+      if (e instanceof OracleError) throw e;
       throw new OracleError(
-        controller.signal.aborted ? "The Oracle took too long and the request was cancelled." : `Could not reach Substratum: ${(e as Error).message}`,
+        controller.signal.aborted ? "Cancelled." : `Could not reach Substratum: ${(e as Error).message}`,
       );
+    } finally {
+      // Connected (or failed): the run is now bound only by the total deadline.
+      connect.cancel();
     }
 
     if (!res.ok || !res.body) {
@@ -167,8 +196,6 @@ export async function askOracle(
       }
     }
     throw new OracleError("The connection closed before the Oracle answered.");
-  } finally {
-    clearTimeout(timer);
   }
 }
 
