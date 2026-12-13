@@ -15,6 +15,7 @@ import { WabiSabiConfig } from "./config";
 import { checkFirstRun } from "./onboarding";
 import { ProviderManager } from "./provider-manager";
 import { LLMClient } from "./llm-client";
+import { askOracle, oracleMarkdown, OracleError } from "./oracle";
 
 async function listProviderModels(config: WabiSabiConfig): Promise<string[]> {
   try {
@@ -65,6 +66,71 @@ export async function activate(context: vscode.ExtensionContext) {
 
     vscode.commands.registerCommand("wabisabi.settings", () => {
       vscode.commands.executeCommand("workbench.action.openSettings", "wabisabi");
+    }),
+
+    vscode.commands.registerCommand("wabisabi.askOracle", async () => {
+      const editor = vscode.window.activeTextEditor;
+      const selected = editor && !editor.selection.isEmpty ? editor.document.getText(editor.selection) : "";
+      const question = await vscode.window.showInputBox({
+        prompt: "Ask the Oracle: several models answer, one reasoned synthesis (each model's tokens are charged)",
+        value: selected,
+        ignoreFocusOut: true,
+      });
+      if (!question?.trim()) return;
+
+      const provider = new ProviderManager(config).substratumProvider();
+      const client = new LLMClient({
+        baseUrl: provider.baseUrl,
+        model: config.model,
+        apiKey: provider.apiKey,
+        bearerToken: provider.bearerToken,
+        tokenProvider: provider.tokenProvider,
+      });
+
+      await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: "Oracle", cancellable: true },
+        async (progress, token) => {
+          const abort = new AbortController();
+          token.onCancellationRequested(() => abort.abort());
+          let total = 0;
+          let done = 0;
+          try {
+            const answer = await askOracle(
+              client,
+              question,
+              (e) => {
+                if (e.type === "start") {
+                  total = e.models.length + 1;
+                  progress.report({ message: `asking ${e.models.join(", ")}...` });
+                } else {
+                  done++;
+                  progress.report({
+                    increment: total ? 100 / total : 0,
+                    message: `${e.run.model} ${e.run.ok ? "answered" : "failed"} (${done}/${total})`,
+                  });
+                }
+              },
+              abort.signal,
+            );
+            const doc = await vscode.workspace.openTextDocument({
+              language: "markdown",
+              content: oracleMarkdown(question, answer),
+            });
+            await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: false });
+          } catch (e) {
+            if (!(e instanceof OracleError)) throw e;
+            if (e.answer) {
+              // The run happened: show what it spent.
+              const doc = await vscode.workspace.openTextDocument({
+                language: "markdown",
+                content: oracleMarkdown(question, e.answer),
+              });
+              await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: false });
+            }
+            void vscode.window.showErrorMessage(`Oracle: ${e.message}`);
+          }
+        },
+      );
     }),
 
     vscode.commands.registerCommand("wabisabi.switchAgent", async () => {

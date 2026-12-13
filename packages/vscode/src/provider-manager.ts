@@ -98,6 +98,14 @@ export class ProviderManager {
     }
   }
 
+  /**
+   * Substratum whatever the strategy: for features that only it offers (the
+   * Oracle), where falling back to Ollama would make no sense.
+   */
+  substratumProvider(): ResolvedProvider {
+    return this.substratum(this.readAuthToken());
+  }
+
   private substratum(auth: { apiKey?: string; bearerToken?: string }): ResolvedProvider {
     const url = this.config.substratumUrl;
     return {
