@@ -7,7 +7,7 @@
 
 import chalk from "chalk";
 import { askChoice, askInput, askConfirm } from "./prompts.js";
-import type { BillingInfo } from "../clients/api-client.js";
+import type { AccountProfile, AccountReadFailure, BillingInfo } from "../clients/api-client.js";
 
 const WEB_BASE = "https://wabisabi.dev";
 
@@ -93,38 +93,37 @@ export async function accountRegister(): Promise<void> {
   }
 }
 
+/** Where the account data is read from (Substratum); index.ts builds it. */
+export interface AccountSources {
+  billing: () => Promise<BillingInfo | null>;
+  profile: () => Promise<AccountProfile | AccountReadFailure>;
+}
+
 // ── Profile ─────────────────────────────────────────────────
 
-export async function accountProfile(): Promise<void> {
+/** The profile comes from Substratum (GET /me), like the balance. */
+export async function accountProfile(sources: AccountSources): Promise<void> {
   console.log(chalk.bold("\n  Account Profile\n"));
 
-  try {
-    const { authManager } = await import("../auth/index.js");
-    const headers = await authManager.getAuthHeaders();
-
-    if (!headers.Authorization && !headers["X-API-Key"]) {
-      console.log(chalk.yellow("  Not logged in. Run: wabi login"));
-      return;
-    }
-
-    const res = await fetch(`${WEB_BASE}/api/v1/profile`, {
-      headers,
-    });
-
-    if (res.ok) {
-      const profile = await res.json() as Record<string, any>;
-      console.log(`  ${chalk.bold("Email:")}    ${profile.email || "---"}`);
-      console.log(`  ${chalk.bold("Name:")}     ${profile.name || "---"}`);
-      console.log(`  ${chalk.bold("Plan:")}     ${profile.plan || "free"}`);
-      console.log(`  ${chalk.bold("Avatar:")}   ${profile.avatar || "default"}`);
-      console.log(`  ${chalk.bold("Joined:")}   ${profile.createdAt || "---"}`);
-    } else {
-      console.log(chalk.yellow("  Could not fetch profile. Are you logged in?"));
-    }
-  } catch {
-    console.log(chalk.red("  Connection error."));
+  const profile = await sources.profile();
+  if (profile === "unauthorized") {
+    console.log(chalk.yellow("  Substratum needs a login session to show the profile (an API key is not enough)."));
+    console.log(chalk.dim("  Run: wabi login\n"));
+    return;
+  }
+  if (profile === "unavailable") {
+    console.log(chalk.yellow("  Could not fetch the profile from Substratum."));
+    console.log(chalk.dim("  Check your connection and the Substratum URL in the config.\n"));
+    return;
   }
 
+  const show = (v: string | null) => v ?? "—";
+  const twoFactor = profile.twoFactorEnabled === null ? "—" : profile.twoFactorEnabled ? "on" : "off";
+  console.log(`  ${chalk.bold("Email:")}    ${show(profile.email)}`);
+  console.log(`  ${chalk.bold("Role:")}     ${show(profile.role)}`);
+  console.log(`  ${chalk.bold("Status:")}   ${show(profile.status)}`);
+  console.log(`  ${chalk.bold("2FA:")}      ${twoFactor}`);
+  console.log(`  ${chalk.bold("ID:")}       ${show(profile.id)}`);
   console.log();
 }
 
@@ -135,9 +134,7 @@ export async function accountProfile(): Promise<void> {
  * `wabisabi billing`: the caller passes the loader so both read one contract.
  * null means the fetch failed — shown as an error, never as an empty account.
  */
-export async function accountBilling(loadBilling: () => Promise<BillingInfo | null>): Promise<void> {
-  console.log(chalk.bold("\n  Billing & Tokens\n"));
-
+async function showBalance(loadBilling: AccountSources["billing"]): Promise<void> {
   const billing = await loadBilling();
   if (!billing) {
     console.log(chalk.yellow("  Could not fetch billing info from Substratum. Are you logged in?"));
@@ -153,8 +150,12 @@ export async function accountBilling(loadBilling: () => Promise<BillingInfo | nu
     console.log(`  ${chalk.bold("Can make requests:")} ${canUse}`);
     console.log(chalk.dim("  " + "─".repeat(40)));
   }
-
   console.log();
+}
+
+export async function accountBilling(sources: AccountSources): Promise<void> {
+  console.log(chalk.bold("\n  Billing & Tokens\n"));
+  await showBalance(sources.billing);
 
   const action = await askChoice("What would you like to do?", [
     { value: "tokens", label: "Buy extra tokens" },
@@ -212,7 +213,7 @@ async function contributeTokens(): Promise<void> {
 
 // ── Subscribe ───────────────────────────────────────────────
 
-export async function accountSubscribe(): Promise<void> {
+export async function accountSubscribe(sources: AccountSources): Promise<void> {
   console.log(chalk.bold("\n  Subscription Management\n"));
 
   const action = await askChoice("Select option:", [
@@ -223,7 +224,8 @@ export async function accountSubscribe(): Promise<void> {
   ]);
 
   if (action === "view") {
-    await accountProfile();
+    // The plan is in Substratum's billing, not in its profile.
+    await showBalance(sources.billing);
   } else if (action === "upgrade") {
     await openBrowser(`${WEB_BASE}/billing/subscription`);
   } else if (action === "cards") {
@@ -233,7 +235,7 @@ export async function accountSubscribe(): Promise<void> {
 
 // ── Main Menu ───────────────────────────────────────────────
 
-export async function accountMenu(loadBilling: () => Promise<BillingInfo | null>): Promise<void> {
+export async function accountMenu(sources: AccountSources): Promise<void> {
   console.log(chalk.bold("\n  Account Management\n"));
 
   const action = await askChoice("What would you like to do?", [
@@ -245,13 +247,13 @@ export async function accountMenu(loadBilling: () => Promise<BillingInfo | null>
 
   switch (action) {
     case "profile":
-      await accountProfile();
+      await accountProfile(sources);
       break;
     case "billing":
-      await accountBilling(loadBilling);
+      await accountBilling(sources);
       break;
     case "subscribe":
-      await accountSubscribe();
+      await accountSubscribe(sources);
       break;
     case "register":
       await accountRegister();
