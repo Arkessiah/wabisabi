@@ -8,5 +8,6 @@ import { mock } from "bun:test";
 export const vscodeMock = {
   window: {} as Record<string, any>,
   commands: {} as Record<string, any>,
+  workspace: {} as Record<string, any>,
 };
 mock.module("vscode", () => vscodeMock);

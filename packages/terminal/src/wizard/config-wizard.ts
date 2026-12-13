@@ -7,7 +7,7 @@
 
 import chalk from "chalk";
 import { configManager } from "../config/index.js";
-import type { OllamaNode } from "../config/schema.js";
+import { DEFAULT_TEMPERATURE, TEMPERATURE_GUIDE, type OllamaNode } from "../config/schema.js";
 import { runProviderSetup } from "../onboarding.js";
 import {
   askChoice,
@@ -31,6 +31,7 @@ export function showConfig(): void {
   console.log(`  ${chalk.cyan("Model:")}    ${config.model}`);
   console.log(`  ${chalk.cyan("Privacy:")}  ${config.privacy}`);
   console.log(`  ${chalk.cyan("Agent:")}    ${config.defaultAgent}`);
+  console.log(`  ${chalk.cyan("Temp.:")}    ${config.temperature ?? DEFAULT_TEMPERATURE}`);
 
   // Substratum
   console.log(chalk.bold("\n  Substratum"));
@@ -244,11 +245,39 @@ export async function quickAddNode(url: string): Promise<void> {
 /**
  * Main config wizard entry point.
  */
+/** Parses a typed temperature; null when it is not a number in 0–2. */
+export function parseTemperature(input: string): number | null {
+  const t = Number(input.trim().replace(",", "."));
+  return input.trim() !== "" && Number.isFinite(t) && t >= 0 && t <= 2 ? t : null;
+}
+
+/** Explain what the temperature changes, then set it in the global config. */
+async function configureTemperature(): Promise<void> {
+  const current = configManager.getGlobal().temperature ?? DEFAULT_TEMPERATURE;
+  console.log(chalk.bold("\n  Temperature") + chalk.dim(`  (now ${current}, default ${DEFAULT_TEMPERATURE})\n`));
+  console.log(chalk.dim("  How much the model varies its answers. Same value for every agent.\n"));
+  for (const g of TEMPERATURE_GUIDE) {
+    console.log(`  ${chalk.cyan(g.range)}  ${chalk.bold(g.name)}`);
+    console.log(chalk.dim(`    ${g.text}\n`));
+  }
+  console.log(chalk.dim("  Some models ignore or clamp it.\n"));
+
+  const answer = await askInput("New temperature (0–2, Enter keeps it)", String(current));
+  const t = parseTemperature(answer);
+  if (t === null) {
+    console.log(chalk.red(`  "${answer}" is not a number between 0 and 2. Nothing changed.\n`));
+    return;
+  }
+  configManager.update("temperature", t, "global");
+  console.log(chalk.green(`  Temperature set to ${t}.\n`));
+}
+
 export async function runConfigWizard(): Promise<void> {
   const action = await askChoice("What do you want to configure?", [
     { value: "mode", label: "Change provider mode (local/cluster/cloud)" },
     { value: "nodes", label: "Manage Ollama nodes" },
     { value: "substratum", label: "Configure Substratum" },
+    { value: "temperature", label: "Temperature (how much answers vary)" },
     { value: "test", label: "Test connectivity" },
   ]);
 
@@ -261,6 +290,9 @@ export async function runConfigWizard(): Promise<void> {
       break;
     case "substratum":
       await configureSubstratum();
+      break;
+    case "temperature":
+      await configureTemperature();
       break;
     case "test":
       await testConnectivity();

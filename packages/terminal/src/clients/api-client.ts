@@ -28,6 +28,8 @@ export interface CLIOptions {
   provider?: "substratum" | "ollama";
   /** Output cap per answer (config maxTokens). Unset, each server applies its own: Substratum 2048. */
   maxTokens?: number;
+  /** Sampling temperature (config temperature, 0–2). Unset or out of range, it is not sent. */
+  temperature?: number;
 }
 
 export interface ToolCall {
@@ -205,10 +207,13 @@ export class ApiClient {
   private forcedProvider: ProviderType | null = null;
   model: string;
   private maxTokens: number | undefined;
+  private temperature: number | undefined;
 
   constructor(options: CLIOptions) {
     this.model = options?.model || "llama3.2";
     this.maxTokens = options?.maxTokens;
+    const t = options?.temperature;
+    this.temperature = typeof t === "number" && Number.isFinite(t) && t >= 0 && t <= 2 ? t : undefined;
     this.apiKey =
       options?.apiKey ||
       process.env.WABISABI_API_KEY ||
@@ -498,8 +503,12 @@ export class ApiClient {
     return url;
   }
 
-  private outputCap(): { max_tokens?: number } {
-    return this.maxTokens ? { max_tokens: this.maxTokens } : {};
+  /** max_tokens and temperature, each only when configured. */
+  private outputCap(): { max_tokens?: number; temperature?: number } {
+    return {
+      ...(this.maxTokens ? { max_tokens: this.maxTokens } : {}),
+      ...(this.temperature !== undefined ? { temperature: this.temperature } : {}),
+    };
   }
 
   async chat(prompt: string): Promise<string> {

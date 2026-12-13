@@ -13,6 +13,7 @@ import {
   workspaceTrust,
 } from "./services/index.js";
 import type { CLIOptions, ContributeRequest } from "./clients/api-client.js";
+import { DEFAULT_TEMPERATURE } from "./config/schema.js";
 import type { AccountSources } from "./wizard/account-wizard.js";
 import chalk from "chalk";
 
@@ -55,6 +56,8 @@ function resolveOptions(cliOpts: CLIOptions): CLIOptions {
     ...cliOpts,
     model: cliOpts.model || merged.model || "llama3.2",
     maxTokens: merged.maxTokens,
+    // Antonio, 2026-12-13: 0.7 by default, changeable (config --wizard).
+    temperature: merged.temperature ?? DEFAULT_TEMPERATURE,
     providers,
     provider: (cliOpts.provider as "substratum" | "ollama" | undefined) || undefined,
   };

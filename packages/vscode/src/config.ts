@@ -45,6 +45,9 @@ function stripJsonComments(text: string): string {
   return result;
 }
 
+/** Also the CLI's default (packages/terminal/src/config/schema.ts). */
+export const DEFAULT_TEMPERATURE = 0.7;
+
 export class WabiSabiConfig {
   private _globalCache: Record<string, any> | null = null;
   private _globalLoaded = false;
@@ -67,8 +70,16 @@ export class WabiSabiConfig {
     return vscode.workspace.getConfiguration("wabisabi").get("defaultAgent", "build");
   }
 
+  /**
+   * The VS Code setting when the person set it, else config.jsonc, else 0.7.
+   * `get()` would always return the setting's default, hiding config.jsonc, so
+   * the explicit values are read with `inspect()`. Out of 0–2 is ignored.
+   */
   get temperature(): number {
-    return this.getGlobalConfig()?.temperature ?? 0.7;
+    const set = vscode.workspace.getConfiguration("wabisabi").inspect<number>("temperature");
+    const candidates = [set?.workspaceFolderValue, set?.workspaceValue, set?.globalValue, this.getGlobalConfig()?.temperature];
+    const valid = candidates.find((t): t is number => typeof t === "number" && Number.isFinite(t) && t >= 0 && t <= 2);
+    return valid ?? DEFAULT_TEMPERATURE;
   }
 
   get maxTokens(): number {
