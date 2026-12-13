@@ -23,6 +23,18 @@ export interface ToolContext {
   projectRoot: string;
   sessionId?: string;
   abort?: AbortSignal;
+  /**
+   * Runs a read-only subagent (the `task` tool, ARK-483). Only the chat agent
+   * passes it: where it is absent (collab, goal, a subagent itself) `task`
+   * says delegation is not available, so nothing delegates twice.
+   */
+  delegate?: (req: { role: "search" | "summarize" | "review"; objective: string }) => Promise<{
+    ok: boolean;
+    text: string;
+    line: string;
+    model: string | null;
+    tokens: number;
+  }>;
 }
 
 export interface ToolDefinition<P extends z.ZodType = z.ZodType> {
@@ -91,6 +103,7 @@ const TOOL_PERMISSION_MAP: Record<string, keyof ToolPermissions> = {
   web: "allowWeb",
   update_plan: "allowPlanWrite",
   update_todo: "allowPlanWrite",
+  task: "allowDelegate",
 };
 
 /** Registered tool ids, for the test that asserts none escapes the map. */

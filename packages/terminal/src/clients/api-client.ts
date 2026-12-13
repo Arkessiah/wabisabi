@@ -30,6 +30,11 @@ export interface CLIOptions {
   maxTokens?: number;
   /** Sampling temperature (config temperature, 0–2). Unset or out of range, it is not sent. */
   temperature?: number;
+  /**
+   * Set on a subagent's client (ARK-483): sent to Substratum as
+   * x-substratum-task so model "auto" picks a model sized for the role.
+   */
+  subagentRole?: "search" | "summarize" | "review";
 }
 
 export interface ToolCall {
@@ -208,8 +213,10 @@ export class ApiClient {
   model: string;
   private maxTokens: number | undefined;
   private temperature: number | undefined;
+  private subagentRole: CLIOptions["subagentRole"];
 
   constructor(options: CLIOptions) {
+    this.subagentRole = options?.subagentRole;
     this.model = options?.model || "llama3.2";
     this.maxTokens = options?.maxTokens;
     const t = options?.temperature;
@@ -239,6 +246,11 @@ export class ApiClient {
     if (options?.provider) {
       this.forcedProvider = options.provider;
     }
+  }
+
+  /** Whether chat requests go to Substratum (resolves the provider first). */
+  async usesSubstratum(): Promise<boolean> {
+    return (await this.getProviderUrl()) === `${this.substratumUrl}/v1/chat/completions`;
   }
 
   /**
@@ -554,6 +566,9 @@ export class ApiClient {
     try {
       const url = await this.chatUrl();
       const headers = await this.getHeaders();
+      if (this.subagentRole && url === `${this.substratumUrl}/v1/chat/completions`) {
+        headers["x-substratum-task"] = this.subagentRole;
+      }
       const response = await this.fetchRetry(
         url,
         {
@@ -570,7 +585,11 @@ export class ApiClient {
         );
       }
 
-      return (await response.json()) as ChatResponse;
+      const data = (await response.json()) as ChatResponse;
+      // With model "auto", the model that answered is Substratum's choice.
+      const routed = response.headers.get("x-routed-model");
+      if (routed) data.model = routed;
+      return data;
     } catch (error) {
       // Report failure to cluster for circuit breaker
       if (this.activeProvider === "ollama" && this.activeNodeName) {

@@ -51,6 +51,11 @@ export const ToolPermissionsSchema = z.object({
   allowWeb: z.boolean().default(true),
   /** `update_plan` / `update_todo`, which write PLAN.md and TODO.md. */
   allowPlanWrite: z.boolean().default(true),
+  /**
+   * `task`: read-only subagents (ARK-483). On by default because they only
+   * read, but each one is a model call that is charged.
+   */
+  allowDelegate: z.boolean().default(true),
 });
 
 // ── Provider Schemas ───────────────────────────────────────────
