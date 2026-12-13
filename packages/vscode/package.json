@@ -2,7 +2,7 @@
   "name": "wabisabi-ai",
   "displayName": "WabiSabi AI",
   "description": "WabiSabi AI coding agent for VS Code — pairs with the WabiSabi CLI and your Substratum backend",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "publisher": "wabisabi",
   "license": "MIT",
   "engines": {
@@ -136,7 +136,7 @@
       }
     ],
     "configuration": {
-      "title": "WabiSabi 0.2.2",
+      "title": "WabiSabi 0.2.3",
       "properties": {
         "wabisabi.model": {
           "type": "string",
@@ -176,6 +176,13 @@
           "type": "string",
           "default": "",
           "description": "Substratum API URL (default: https://api.substratum.dev, or from ~/.wabisabi/config.jsonc)"
+        },
+        "wabisabi.temperature": {
+          "type": "number",
+          "default": 0.7,
+          "minimum": 0,
+          "maximum": 2,
+          "markdownDescription": "How much the model varies its answers. Same value for every agent. If you leave it untouched, `temperature` from `~/.wabisabi/config.jsonc` applies, else 0.7.\n\n- **0 – 0.3: precise.** The same question gets nearly the same answer. Best for editing code and calling tools: fewer malformed tool calls and invented names. Can repeat itself or get stuck on one approach.\n- **0.4 – 0.8: balanced** (0.7 is the default). Good for explaining, planning and everyday chat. Now and then a tool call or an edit comes out wrong and has to be retried.\n- **0.9 – 2: creative.** More varied ideas and wording, useful for brainstorming or naming. Not recommended for the BUILD agent: more mistakes in code, more broken tool calls and made-up facts. Above 1.2 answers often stop making sense.\n\nSome models ignore or clamp it."
         }
       }
     }

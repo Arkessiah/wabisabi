@@ -22,6 +22,22 @@ import { GoalConfigSchema } from "../goal/schema.js";
  * flipping them off by surprise would break working setups. What the new keys
  * buy is the ability to turn them off, plus the audit trail of them existing.
  */
+/**
+ * Default sampling temperature (Antonio, 2026-12-13: 0.7, changeable).
+ * The VS Code extension uses the same value (packages/vscode/src/config.ts).
+ */
+export const DEFAULT_TEMPERATURE = 0.7;
+
+/**
+ * What changing the temperature does, for the person choosing it. Kept in
+ * step with the `wabisabi.temperature` setting in packages/vscode/package.json.
+ */
+export const TEMPERATURE_GUIDE = [
+  { range: "0 – 0.3", name: "precise", text: "Nearly the same answer every time. Best for editing code and calling tools: fewer malformed tool calls and invented names. Can repeat itself or get stuck on one approach." },
+  { range: "0.4 – 0.8", name: "balanced (0.7 is the default)", text: "Good for explaining, planning and everyday chat. Now and then a tool call or an edit comes out wrong and has to be retried." },
+  { range: "0.9 – 2", name: "creative", text: "More varied ideas and wording, useful for brainstorming or naming. Not recommended for the BUILD agent: more mistakes in code, broken tool calls and made-up facts. Above 1.2 answers often stop making sense." },
+] as const;
+
 export const ToolPermissionsSchema = z.object({
   allowFileRead: z.boolean().default(true),
   allowFileWrite: z.boolean().default(false),
@@ -93,7 +109,12 @@ export const GlobalConfigSchema = z.object({
   defaultAgent: z
     .enum(["build", "plan", "search"])
     .default("build"),
-  temperature: z.number().min(0).max(2).default(0.7),
+  temperature: z
+    .number()
+    .min(0)
+    .max(2)
+    .default(DEFAULT_TEMPERATURE)
+    .describe("Sampling temperature, sent with every request. 0–0.3 precise (best for code and tools), 0.4–0.8 balanced, above 0.8 creative and error-prone. See TEMPERATURE_GUIDE."),
   maxTokens: z.number().default(4096),
   streaming: z.boolean().default(true),
   cortex: CortexConfigSchema.optional(),

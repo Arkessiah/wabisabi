@@ -23,9 +23,9 @@ describe("output cap", () => {
   });
   afterAll(() => server.stop(true));
 
-  const send = async (maxTokens?: number) => {
+  const send = async (maxTokens?: number, temperature?: number) => {
     bodies.length = 0;
-    const client = new ApiClient({ model: "m", ollama: `http://localhost:${server.port}`, provider: "ollama", maxTokens });
+    const client = new ApiClient({ model: "m", ollama: `http://localhost:${server.port}`, provider: "ollama", maxTokens, temperature });
     try {
       const stream = client.chatWithToolsStream([{ role: "user", content: "hi" }], []);
       while (!(await stream.next()).done) { /* drain */ }
@@ -41,6 +41,17 @@ describe("output cap", () => {
 
   it("sends no max_tokens when none is configured", async () => {
     expect("max_tokens" in (await send())).toBe(false);
+  });
+
+  it("sends the configured temperature, 0 included", async () => {
+    expect((await send(undefined, 0.2)).temperature).toBe(0.2);
+    expect((await send(undefined, 0)).temperature).toBe(0);
+  });
+
+  it("sends no temperature when none is set or it is out of 0–2", async () => {
+    expect("temperature" in (await send())).toBe(false);
+    expect("temperature" in (await send(undefined, 3))).toBe(false);
+    expect("temperature" in (await send(undefined, Number.NaN))).toBe(false);
   });
 });
 
