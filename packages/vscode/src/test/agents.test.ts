@@ -28,6 +28,9 @@ const allowAll: import("../tool-executor").ToolGate = {
   confirm: async () => "deny" as const,
 };
 
+/** The CLI's defaults, without reading the real ~/.wabisabi/config.jsonc. */
+const delegateDefaults = () => ({ allowDelegate: true, maxPerMessage: 4 });
+
 beforeEach(() => {
   workspace = fs.mkdtempSync(path.join(os.tmpdir(), "wabisabi-agents-"));
 });
@@ -106,7 +109,7 @@ describe("ChatService against an OpenAI-compatible server", () => {
       onToken: () => {}, onStatus: () => {}, onToolCall: () => {}, onError: () => {},
       onTrace: () => {},
       onNotice: (t) => notices.push(t),
-    }, gate);
+    }, gate, delegateDefaults);
     return { s, notices };
   };
 
@@ -223,7 +226,7 @@ describe("Diagnostics: the user can see what answered and why nothing ran", () =
     const s = new ChatService(cfg as any, workspace, {
       onToken: () => {}, onStatus: () => {}, onToolCall: () => {}, onError: () => {},
       onNotice: (t) => notices.push(t), onTrace: (t) => traces.push(t),
-    });
+    }, undefined, delegateDefaults);
     await s.sendMessage(text);
     return { notices, traces };
   };
@@ -232,7 +235,7 @@ describe("Diagnostics: the user can see what answered and why nothing ran", () =
     reply = { delta: { content: "hi" }, finish: "stop" };
     const { traces, notices } = await run("hi");
     assert.match(traces[0], /^connect provider=ollama url=http:\/\/localhost:\d+ strategy=local$/);
-    assert.match(traces[1], /call agent=build asked=m served=qwen-served tools=7 finish=stop tool_calls=0/);
+    assert.match(traces[1], /call agent=build asked=m served=qwen-served tools=8 finish=stop tool_calls=0/);
     assert.deepEqual(notices, []);
   });
 

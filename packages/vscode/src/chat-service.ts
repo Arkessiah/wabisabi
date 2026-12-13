@@ -7,10 +7,12 @@
  */
 
 import { LLMClient, type ChatMessage, type StreamResult, type ToolCall, type ToolSpec } from "./llm-client";
-import { ProviderManager } from "./provider-manager";
+import { ProviderManager, type ResolvedProvider } from "./provider-manager";
 import { pickModel } from "./models";
 import { ToolExecutor, confirmInVsCode, type AgentType, type ToolGate } from "./tool-executor";
 import type { WabiSabiConfig } from "./config";
+import { DEFAULT_SUBAGENT_BUDGET, SUBAGENT_ROLE_HEADER, TASK_TOOL_ID, runToolCallsInOrder } from "@wabisabi/core";
+import { SubagentDelegator, TASK_TOOL_SPEC, type SubagentHost } from "./subagents";
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -33,7 +35,7 @@ export interface ChatServiceCallbacks {
 }
 
 /** A tool call the model wrote as text instead of calling it: nothing runs. */
-const TOOL_CALL_AS_TEXT = /<tool_call>|"name"\s*:\s*"(read|write|edit|bash|grep|glob|list)"/;
+const TOOL_CALL_AS_TEXT = /<tool_call>|"name"\s*:\s*"(read|write|edit|bash|grep|glob|list|task)"/;
 
 const MAX_TOOL_ITERATIONS = 15;
 
@@ -58,6 +60,7 @@ You have access to these tools:
 - **grep**: Search file contents with regex patterns
 - **glob**: Find files by name pattern (e.g. "**/*.ts")
 - **list**: Show directory tree structure
+- **task**: Delegate a read-only search, summary or review to a subagent (when offered)
 
 ## Workflow
 
@@ -96,6 +99,7 @@ build or test something, do it by calling the tools in this same turn:
 - **grep**: Search file contents
 - **glob**: Find files by pattern
 - **list**: Show directory tree
+- **task**: Delegate a read-only search, summary or review to a subagent (when offered)
 
 ## Workflow
 
@@ -120,6 +124,7 @@ build or test something, do it by calling the tools in this same turn:
 - **grep**: Search file contents with regex
 - **glob**: Find files by pattern
 - **list**: Show directory tree
+- **task**: Delegate a read-only search, summary or review to a subagent (when offered)
 
 ## Workflow
 
@@ -137,6 +142,9 @@ build or test something, do it by calling the tools in this same turn:
 
 export class ChatService {
   private client: LLMClient | null = null;
+  /** The provider the chat's client was built from; subagent clients reuse it. */
+  private provider: ResolvedProvider | null = null;
+  private subagents: SubagentDelegator;
   /** What the connected provider serves, read once per connection. */
   private availableModels: string[] = [];
   private providerType: "ollama" | "substratum" = "ollama";
@@ -154,6 +162,7 @@ export class ChatService {
     workspaceRoot: string,
     callbacks: ChatServiceCallbacks,
     gate: ToolGate = { permissions: () => config.toolPermissions(), confirm: confirmInVsCode },
+    subagentSettings: SubagentHost["settings"] = () => config.subagentSettings(),
   ) {
     this.config = config;
     this.workspaceRoot = workspaceRoot;
@@ -161,6 +170,37 @@ export class ChatService {
     this.agent = toAgent(config.agent);
     this.providerManager = new ProviderManager(config);
     this.toolExecutor = new ToolExecutor(workspaceRoot, gate);
+    this.subagents = new SubagentDelegator({
+      settings: subagentSettings,
+      makeClient: (role) => this.subagentClient(role),
+      readOnlySpecs: () => this.toolExecutor.getToolSpecs("search"),
+      executeReadOnly: (name, argsJson) => this.toolExecutor.execute(name, argsJson, "search"),
+      projectRoot: workspaceRoot,
+      onTrace: (line) => this.callbacks.onTrace(line),
+    });
+  }
+
+  /**
+   * A client for one subagent, built from the chat's provider. Against
+   * Substratum it asks for "auto" and names its role, so Substratum picks a
+   * model sized for it; otherwise it uses the chat's model. Never the chat's
+   * own client: the role header and the output cap would leak into the chat.
+   */
+  private subagentClient(role: string): LLMClient {
+    const provider = this.provider;
+    const chat = this.client;
+    if (!provider || !chat) throw new Error("not connected");
+    const viaSubstratum = this.providerType === "substratum";
+    return new LLMClient({
+      baseUrl: provider.baseUrl,
+      apiKey: provider.apiKey,
+      bearerToken: provider.bearerToken,
+      tokenProvider: provider.tokenProvider,
+      model: viaSubstratum ? SUBSTRATUM_AUTO_MODEL : chat.modelName,
+      temperature: this.config.temperature,
+      maxTokens: DEFAULT_SUBAGENT_BUDGET.maxTokens,
+      extraHeaders: viaSubstratum ? { [SUBAGENT_ROLE_HEADER]: role } : undefined,
+    });
   }
 
   /**
@@ -190,9 +230,11 @@ export class ChatService {
 
     // Add user message
     this.conversationHistory.push({ role: "user", content: text });
+    this.subagents.resetForMessage();
 
-    // Get tool specs for current agent
+    // Get tool specs for current agent, and `task` unless allowDelegate is false
     const toolSpecs = this.toolExecutor.getToolSpecs(this.agent);
+    if (this.subagents.offered()) toolSpecs.push(TASK_TOOL_SPEC);
 
     // Stream response
     this.abortController = new AbortController();
@@ -219,35 +261,14 @@ export class ChatService {
         tool_calls: result.tool_calls,
       });
 
-      // Execute each tool
-      for (const call of result.tool_calls) {
-        this.callbacks.onToolCall(call.function.name, "running");
-        this.callbacks.onStatus(`Running ${call.function.name}...`);
-
-        let toolResult: { title: string; output: string };
-        try {
-          toolResult = await this.toolExecutor.execute(
-            call.function.name,
-            call.function.arguments,
-            this.agent,
-          );
-        } catch (toolErr: any) {
-          toolResult = { title: call.function.name, output: `Tool error: ${toolErr.message}` };
-        }
-
-        // Truncate large outputs
-        let output = toolResult.output;
-        if (output.length > 30000) {
-          output = output.substring(0, 30000) + "\n... (truncated)";
-        }
-
+      // `task` calls run in parallel, the rest one by one; results keep the
+      // model's order, one tool message per call (core's contract).
+      for (const { call, result: output } of await runToolCallsInOrder(result.tool_calls, (c) => this.runToolCall(c))) {
         this.conversationHistory.push({
           role: "tool",
           content: output,
           tool_call_id: call.id,
         });
-
-        this.callbacks.onToolCall(call.function.name, "done");
       }
 
       // Re-call LLM with tool results
@@ -276,6 +297,31 @@ export class ChatService {
     }
 
     return result.content;
+  }
+
+  /** One tool call, as the text the model gets back. Never throws. */
+  private async runToolCall(call: ToolCall): Promise<string> {
+    const name = call.function.name;
+    this.callbacks.onToolCall(name, "running");
+    this.callbacks.onStatus(`Running ${name}...`);
+
+    let toolResult: { title: string; output: string };
+    try {
+      toolResult =
+        name === TASK_TOOL_ID
+          ? await this.subagents.run(call.function.arguments, this.abortController?.signal)
+          : await this.toolExecutor.execute(name, call.function.arguments, this.agent);
+    } catch (toolErr: any) {
+      toolResult = { title: name, output: `Tool error: ${toolErr.message}` };
+    }
+
+    // Truncate large outputs
+    let output = toolResult.output;
+    if (output.length > 30000) {
+      output = output.substring(0, 30000) + "\n... (truncated)";
+    }
+    this.callbacks.onToolCall(name, "done");
+    return output;
   }
 
   /**
@@ -368,6 +414,7 @@ export class ChatService {
     }
 
     this.providerType = provider.type;
+    this.provider = provider;
     this.availableModels = await this.client.listModels();
     try {
       this.applyModel(this.client);

@@ -9,6 +9,7 @@ import * as vscode from "vscode";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
+import { DEFAULT_MAX_SUBAGENTS_PER_MESSAGE } from "@wabisabi/core";
 
 /**
  * Strip JSON comments (// and /* ... *​/) for JSONC parsing.
@@ -123,6 +124,27 @@ export class WabiSabiConfig {
 
   setAgent(agent: string) {
     vscode.workspace.getConfiguration("wabisabi").update("defaultAgent", agent, true);
+  }
+
+  /**
+   * Subagents (the `task` tool) as the CLI configures them, from the GLOBAL
+   * ~/.wabisabi/config.jsonc, read fresh. Same defaults as the CLI's schema:
+   * allowed unless tools.allowDelegate is false, and maxSubagentsPerMessage
+   * (0–16) or 4. They only read, so nothing here asks in a modal.
+   */
+  subagentSettings(home = os.homedir()): { allowDelegate: boolean; maxPerMessage: number } {
+    let parsed: any = null;
+    try {
+      parsed = JSON.parse(stripJsonComments(fs.readFileSync(path.join(home, ".wabisabi", "config.jsonc"), "utf-8")));
+    } catch {
+      // No file, or one that does not parse: the defaults.
+    }
+    const max = parsed?.maxSubagentsPerMessage;
+    return {
+      allowDelegate: parsed?.tools?.allowDelegate !== false,
+      maxPerMessage:
+        Number.isInteger(max) && max >= 0 && max <= 16 ? max : DEFAULT_MAX_SUBAGENTS_PER_MESSAGE,
+    };
   }
 
   /**
