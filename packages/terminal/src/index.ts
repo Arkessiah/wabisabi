@@ -757,12 +757,30 @@ program
     const { accountRegister, accountProfile, accountBilling, accountSubscribe, accountMenu } =
       await import("./wizard/account-wizard.js");
 
-    if (cmdOpts.register) return accountRegister();
-    if (cmdOpts.profile) return accountProfile();
-    if (cmdOpts.billing) return accountBilling();
-    if (cmdOpts.subscribe) return accountSubscribe();
+    // Billing is read from Substratum, like `wabisabi billing`.
+    let billingFailed = false;
+    const loadBilling = async () => {
+      const { ApiClient } = await import("./clients/api-client.js");
+      const client = new ApiClient(resolveOptions(program.opts() as CLIOptions));
+      try {
+        const billing = await client.getBillingInfo();
+        if (!billing) billingFailed = true;
+        return billing;
+      } finally {
+        client.destroy();
+      }
+    };
+
+    if (cmdOpts.register) await accountRegister();
+    else if (cmdOpts.profile) await accountProfile();
+    else if (cmdOpts.billing) await accountBilling(loadBilling);
+    else if (cmdOpts.subscribe) await accountSubscribe();
     // No flag → interactive menu
-    return accountMenu();
+    else await accountMenu(loadBilling);
+    // A billing fetch that timed out may leave a socket Bun cannot cancel, and
+    // it would keep this one-shot command alive after the wizard is done.
+    // A balance that could not be read is a failure, not exit 0 (same as `billing`).
+    process.exit(billingFailed ? 1 : 0);
   });
 
 program

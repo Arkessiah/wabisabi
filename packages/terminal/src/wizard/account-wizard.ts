@@ -7,6 +7,7 @@
 
 import chalk from "chalk";
 import { askChoice, askInput, askConfirm } from "./prompts.js";
+import type { BillingInfo } from "../clients/api-client.js";
 
 const WEB_BASE = "https://wabisabi.dev";
 
@@ -129,40 +130,28 @@ export async function accountProfile(): Promise<void> {
 
 // ── Billing ─────────────────────────────────────────────────
 
-export async function accountBilling(): Promise<void> {
+/**
+ * The balance comes from Substratum (GET /v1/billing), the same source as
+ * `wabisabi billing`: the caller passes the loader so both read one contract.
+ * null means the fetch failed — shown as an error, never as an empty account.
+ */
+export async function accountBilling(loadBilling: () => Promise<BillingInfo | null>): Promise<void> {
   console.log(chalk.bold("\n  Billing & Tokens\n"));
 
-  try {
-    const { authManager } = await import("../auth/index.js");
-    const headers = authManager.getAuthHeaders();
-
-    if (!headers.Authorization && !headers["X-API-Key"]) {
-      console.log(chalk.yellow("  Not logged in. Run: wabi login"));
-      return;
-    }
-
-    const res = await fetch(`${WEB_BASE}/api/v1/billing`, {
-      headers: headers as Record<string, string>,
-    });
-
-    if (res.ok) {
-      const billing = await res.json() as Record<string, any>;
-      const pct = billing.dailyLimit > 0
-        ? ((billing.tokensUsed / billing.dailyLimit) * 100).toFixed(1)
-        : "0";
-
-      console.log(chalk.dim("  " + "─".repeat(40)));
-      console.log(`  ${chalk.bold("Tokens used:")}      ${chalk.yellow(String(billing.tokensUsed || 0))}`);
-      console.log(`  ${chalk.bold("Tokens remaining:")} ${chalk.green(String(billing.tokensRemaining || 0))}`);
-      console.log(`  ${chalk.bold("Daily limit:")}      ${billing.dailyLimit || "unlimited"}`);
-      console.log(`  ${chalk.bold("Usage:")}             ${pct}%`);
-      console.log(`  ${chalk.bold("Plan:")}              ${billing.plan || "free"}`);
-      console.log(chalk.dim("  " + "─".repeat(40)));
-    } else {
-      console.log(chalk.yellow("  Could not fetch billing info."));
-    }
-  } catch {
-    console.log(chalk.red("  Connection error."));
+  const billing = await loadBilling();
+  if (!billing) {
+    console.log(chalk.yellow("  Could not fetch billing info from Substratum. Are you logged in?"));
+    console.log(chalk.dim("  Run: wabi login"));
+  } else {
+    const show = (v: string | number | null) => (v === null ? "—" : String(v));
+    const canUse = billing.canMakeRequests === null ? "—" : billing.canMakeRequests ? "yes" : "no";
+    console.log(chalk.dim("  " + "─".repeat(40)));
+    console.log(`  ${chalk.bold("Plan:")}              ${show(billing.planId)}`);
+    console.log(`  ${chalk.bold("Credit balance:")}    ${chalk.green(show(billing.balance))}`);
+    console.log(`  ${chalk.bold("Used this period:")}  ${chalk.yellow(show(billing.tokensUsedThisPeriod))}`);
+    console.log(`  ${chalk.bold("Included left:")}     ${show(billing.includedTokensRemaining)}`);
+    console.log(`  ${chalk.bold("Can make requests:")} ${canUse}`);
+    console.log(chalk.dim("  " + "─".repeat(40)));
   }
 
   console.log();
@@ -244,7 +233,7 @@ export async function accountSubscribe(): Promise<void> {
 
 // ── Main Menu ───────────────────────────────────────────────
 
-export async function accountMenu(): Promise<void> {
+export async function accountMenu(loadBilling: () => Promise<BillingInfo | null>): Promise<void> {
   console.log(chalk.bold("\n  Account Management\n"));
 
   const action = await askChoice("What would you like to do?", [
@@ -259,7 +248,7 @@ export async function accountMenu(): Promise<void> {
       await accountProfile();
       break;
     case "billing":
-      await accountBilling();
+      await accountBilling(loadBilling);
       break;
     case "subscribe":
       await accountSubscribe();
