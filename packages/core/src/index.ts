@@ -36,3 +36,33 @@ export {
 } from "./constants.js";
 
 export type { ProviderStrategy } from "./constants.js";
+
+export {
+  SUBAGENT_ROLES,
+  SUBAGENT_TOOL_IDS,
+  SUBAGENT_ROLE_HEADER,
+  DEFAULT_MAX_SUBAGENTS_PER_MESSAGE,
+  DEFAULT_SUBAGENT_BUDGET,
+  TASK_TOOL_ID,
+  TASK_OBJECTIVE_MAX,
+  TASK_TOOL_DESCRIPTION,
+  TASK_ROLE_HINT,
+  TASK_OBJECTIVE_HINT,
+  parseTaskArgs,
+  subagentSystemPrompt,
+  runSubagent,
+  describeSubagent,
+  runToolCallsInOrder,
+} from "./subagent.js";
+
+export type {
+  SubagentRole,
+  SubagentBudget,
+  TaskRequest,
+  SubagentToolCall,
+  SubagentMessage,
+  SubagentChatResponse,
+  SubagentClient,
+  SubagentDeps,
+  SubagentReport,
+} from "./subagent.js";

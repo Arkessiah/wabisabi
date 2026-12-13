@@ -62,10 +62,12 @@ import { LegacyTerminalIO } from "../tui/legacy-io.js";
 import { agentSwitcher } from "../services/agent-switcher.js";
 import { cortexEngine } from "../cortex/index.js";
 import {
+  DEFAULT_MAX_SUBAGENTS_PER_MESSAGE,
   DEFAULT_SUBAGENT_BUDGET,
   SUBAGENT_TOOL_IDS,
   describeSubagent,
   runSubagent,
+  runToolCallsInOrder,
   type SubagentRole,
 } from "./subagent.js";
 import type { ToolContext } from "../tools/index.js";
@@ -75,8 +77,6 @@ import { ProgramMdManager } from "../context/program-md.js";
 // Tools that modify files - auto-log to PLAN.md
 const MUTATING_TOOLS = new Set(["write", "edit", "bash"]);
 const MAX_TOOL_ITERATIONS = 25; // Safety limit for tool-calling loop
-/** maxSubagentsPerMessage when the config predates it. */
-const DEFAULT_MAX_SUBAGENTS = 4;
 
 // ── Base Agent ──────────────────────────────────────────────────
 
@@ -105,7 +105,7 @@ export abstract class BaseAgent {
    */
   private async delegate(req: { role: SubagentRole; objective: string }): ReturnType<NonNullable<ToolContext["delegate"]>> {
     // Counted before any await, so subagents started in parallel see each other.
-    const cap = configManager.getMerged().maxSubagentsPerMessage ?? DEFAULT_MAX_SUBAGENTS;
+    const cap = configManager.getMerged().maxSubagentsPerMessage ?? DEFAULT_MAX_SUBAGENTS_PER_MESSAGE;
     if (this.subagentsThisMessage >= cap) {
       return {
         ok: false,
@@ -139,22 +139,9 @@ export abstract class BaseAgent {
   /** Subagents started for the current message of the user (reset per message). */
   private subagentsThisMessage = 0;
 
-  /**
-   * Runs one turn's tool calls. `task` calls start together, before the rest,
-   * so subagents run in parallel; everything else runs one by one, in order,
-   * as before (writes must not race). Results keep the model's order.
-   */
-  private async executeToolCalls(
-    calls: ToolCall[],
-  ): Promise<Array<{ call: ToolCall; result: { args: Record<string, unknown>; output: string; title: string } }>> {
-    const parallel = new Map(
-      calls.filter((c) => c.function.name === "task").map((c) => [c.id, this.executeToolCall(c)] as const),
-    );
-    const out = [];
-    for (const call of calls) {
-      out.push({ call, result: await (parallel.get(call.id) ?? this.executeToolCall(call)) });
-    }
-    return out;
+  /** One turn's tool calls: `task` in parallel, the rest in order (core's contract). */
+  private executeToolCalls(calls: ToolCall[]) {
+    return runToolCallsInOrder(calls, (c) => this.executeToolCall(c));
   }
 
   /** Last auto-loaded skill block, to avoid re-injecting it every turn. */
