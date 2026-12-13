@@ -217,16 +217,15 @@ export function describeSubagent(r: SubagentReport): string {
  * (writes must not race). Results keep the model's order, one per call.
  * `run` must not throw: it reports failures as its result.
  */
-export async function runToolCallsInOrder<C extends { id: string; function: { name: string } }, R>(
+export async function runToolCallsInOrder<C extends { function: { name: string } }, R>(
   calls: C[],
   run: (call: C) => Promise<R>,
 ): Promise<Array<{ call: C; result: R }>> {
-  const parallel = new Map(
-    calls.filter((c) => c.function.name === TASK_TOOL_ID).map((c) => [c.id, run(c)] as const),
-  );
+  // By position, not by id: a server can send calls with an empty or repeated id.
+  const parallel = calls.map((c) => (c.function.name === TASK_TOOL_ID ? run(c) : null));
   const out: Array<{ call: C; result: R }> = [];
-  for (const call of calls) {
-    out.push({ call, result: await (parallel.get(call.id) ?? run(call)) });
+  for (const [i, call] of calls.entries()) {
+    out.push({ call, result: await (parallel[i] ?? run(call)) });
   }
   return out;
 }
