@@ -121,6 +121,11 @@ export const GlobalConfigSchema = z.object({
     .default(DEFAULT_TEMPERATURE)
     .describe("Sampling temperature, sent with every request. 0–0.3 precise (best for code and tools), 0.4–0.8 balanced, above 0.8 creative and error-prone. See TEMPERATURE_GUIDE."),
   maxTokens: z.number().default(4096),
+  /**
+   * Subagents (the `task` tool) one message of yours may start (ARK-483).
+   * Each is charged as its own model calls; 0 turns them off.
+   */
+  maxSubagentsPerMessage: z.number().int().min(0).max(16).default(4),
   streaming: z.boolean().default(true),
   cortex: CortexConfigSchema.optional(),
   daemon: DaemonConfigSchema.optional(),
