@@ -156,6 +156,7 @@ export abstract class BaseAgent {
             "  /session          Show session info\n" +
             "  /sessions         List recent sessions\n" +
             "  /soul             Show/edit personal memory (SOUL)\n" +
+            "  /oracle <q>       Ask several models via Substratum (--detail: each answer)\n" +
             chalk.dim("  ──────────────────────────────────\n") +
             chalk.bold("  Memory (RAM)\n") +
             "  /ram              Show working memory status\n" +
@@ -179,6 +180,31 @@ export abstract class BaseAgent {
       case "cls":
         this.io.clearOutput();
         return true;
+
+      case "oracle": {
+        const detail = parts[1] === "--detail";
+        const question = parts.slice(detail ? 2 : 1).join(" ").trim();
+        if (!question) {
+          this.io.writeOutput(chalk.yellow("  Usage: /oracle [--detail] <question>"));
+          return true;
+        }
+        const oracle = await import("../clients/oracle-client.js");
+        try {
+          const answer = await oracle.askOracle(question, {}, (e) => {
+            this.io.writeOutput(
+              e.type === "start"
+                ? chalk.dim(`  🔮 Asking ${e.models.join(", ")}; synthesis by ${e.aggregator}...`)
+                : oracle.formatProgress(e.run),
+            );
+          });
+          this.io.writeOutput("\n" + oracle.formatOracleAnswer(answer, { detail }));
+        } catch (e) {
+          if (!(e instanceof oracle.OracleError)) throw e;
+          this.io.writeOutput(chalk.red(`  ${e.message}`));
+          if (e.answer) this.io.writeOutput(oracle.formatUsageTable(e.answer));
+        }
+        return true;
+      }
 
       case "model":
         if (parts[1]) {

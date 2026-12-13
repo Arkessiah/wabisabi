@@ -21,7 +21,7 @@ const SLASH_COMMANDS = [
   "/help", "/clear", "/model", "/status", "/tools", "/approve",
   "/compact", "/export", "/menu", "/session", "/sessions",
   "/soul", "/ram", "/pin", "/pins", "/unpin", "/device",
-  "/hat", "/profile", "/style", "/reset",
+  "/hat", "/profile", "/style", "/reset", "/oracle",
 ];
 
 function slashCompleter(line: string): [string[], string] {

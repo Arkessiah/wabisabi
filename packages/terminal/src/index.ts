@@ -445,6 +445,22 @@ program
   });
 
 // ═══════════════════════════════════════════════════════════════
+// ORACLE (Substratum)
+// ═══════════════════════════════════════════════════════════════
+
+program
+  .command("oracle <question...>")
+  .description("🔮 Ask several models through Substratum's Oracle and get one reasoned answer")
+  .option("-m, --models <list>", "Comma-separated models to ask (default: the server's)")
+  .option("--aggregator <model>", "Model that writes the reasoned synthesis")
+  .option("--max-tokens <n>", "Output cap for each model", (v) => parseInt(v, 10))
+  .option("--detail", "Also show each model's own answer")
+  .action(async (words: string[], cmdOpts: { models?: string; aggregator?: string; maxTokens?: number; detail?: boolean }) => {
+    const { runOracleCommand } = await import("./oracle-command.js");
+    process.exit(await runOracleCommand(words.join(" "), cmdOpts));
+  });
+
+// ═══════════════════════════════════════════════════════════════
 // PLUGIN COMMANDS
 // ═══════════════════════════════════════════════════════════════
 
