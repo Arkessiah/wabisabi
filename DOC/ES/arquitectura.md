@@ -47,7 +47,7 @@ Filosofía: **minimalista, rápido, privacy-first**.
 ```
 wabisabi/
 ├── packages/
-│   ├── core/          tipos, constantes y estrategias compartidas (terminal + vscode)
+│   ├── core/          tipos, constantes y el contrato de subagentes, compartidos (terminal + vscode)
 │   ├── terminal/      el CLI — dueño de ~/.wabisabi/auth.json, modos, agentes, tools
 │   ├── vscode/        extensión VS Code — chat webview, inline completion, tools
 │   ├── auth/          esquemas de auth compartidos

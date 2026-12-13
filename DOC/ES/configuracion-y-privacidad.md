@@ -21,8 +21,10 @@ JSONC (admite comentarios) para poder anotar los hosts. Lo crea el asistente de 
   "tools": {
     "allowFileRead": true,
     "allowFileWrite": false,
-    "allowBash": false
+    "allowBash": false,
+    "allowDelegate": true    // la tool task (subagentes de solo lectura)
   },
+  "maxSubagentsPerMessage": 4, // 0–16; 0 = ninguno
   "profile": {               // Persiste sombreros/perfiles
     "hat": "black",
     "profile": "security",
@@ -96,6 +98,20 @@ recibe «Tool call was rejected by the user.».
   limpia el chat.
 - Un comando que parece destructivo (`rm -rf`, `dd`, `mkfs`, `format`, `drop`, `delete from`)
   **pregunta siempre**, aunque `allowBash` sea `true`, y solo ofrece *Allow once*.
+
+## Subagentes (`task`)
+
+El chat puede delegar trabajo **de solo lectura** (buscar, resumir, revisar) en subagentes con la
+tool `task`. Solo leen (`read`, `grep`, `glob`, `list`), así que nunca preguntan nada.
+
+- `tools.allowDelegate` (por defecto `true`): con `false` la tool no se ofrece y, si el modelo la
+  pide igualmente, se deniega.
+- `maxSubagentsPerMessage` (0–16, por defecto 4): cuántos subagentes como mucho por mensaje.
+- Contra Substratum cada subagente pide `auto` con su rol y Substratum elige un modelo más barato
+  para ese rol; con Ollama usan el mismo modelo del chat. Cada uno deja una línea con rol, modelo,
+  tokens y pasos (CLI en el chat, VS Code en la traza).
+- **VS Code lee los dos ajustes solo de la config global**, como los permisos de arriba; el CLI los
+  lee de la config combinada (global + proyecto).
 
 ## Autenticación
 

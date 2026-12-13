@@ -96,6 +96,7 @@ Hay tab completion para todos los slash commands.
 | `update_plan` | content | Actualizar `PLAN.md` |
 | `update_todo` | action, task, priority? | Gestionar `TODO.md` |
 | `skill` | name | Cargar entera una skill de `.agents/skills/` |
+| `task` | role, objective | Delegar un trabajo de solo lectura (`search`, `summarize`, `review`) en un subagente; varias en el mismo turno corren en paralelo |
 
 Registro real en `packages/terminal/src/index.ts`. Contrato e invariantes en
 `packages/terminal/src/tools/DOCUMENTATION.md`.
@@ -107,6 +108,7 @@ Los tools respetan la configuración:
 - `allowFileRead` → read, grep, glob, list, skill (default: `true`)
 - `allowFileWrite` → write, edit (default: `false`)
 - `allowBash` → bash (default: `false`)
+- `allowDelegate` → task (default: `true`); tope `maxSubagentsPerMessage` (default: 4)
 
 Los tools destructivos (write, edit, bash) requieren **confirmación del usuario**.
 Toggle con `/approve`.
