@@ -6,21 +6,17 @@
 import { z } from "zod";
 import { defineTool } from "./index.js";
 import { SUBAGENT_ROLES } from "../agents/subagent.js";
+import { TASK_OBJECTIVE_HINT, TASK_OBJECTIVE_MAX, TASK_ROLE_HINT, TASK_TOOL_DESCRIPTION, TASK_TOOL_ID } from "@wabisabi/core";
 
-export const taskTool = defineTool("task", {
-  description:
-    "Delegate a self-contained, read-only piece of work to a subagent, which runs on a cheaper model " +
-    "chosen for its role and returns a summary. Use it for work that would fill your context: searching " +
-    "the codebase (role search), digesting long files (summarize) or checking code for problems (review). " +
-    "Give it everything it needs in `objective`: it does not see this conversation. Several task calls in " +
-    "one turn run in parallel. Subagents cannot write files or run commands.",
+export const taskTool = defineTool(TASK_TOOL_ID, {
+  description: TASK_TOOL_DESCRIPTION,
   parameters: z.object({
-    role: z.enum(SUBAGENT_ROLES).describe("search | summarize | review"),
+    role: z.enum(SUBAGENT_ROLES).describe(TASK_ROLE_HINT),
     objective: z
       .string()
       .min(1)
-      .max(4000)
-      .describe("What to do and what to hand back, with the paths or names involved."),
+      .max(TASK_OBJECTIVE_MAX)
+      .describe(TASK_OBJECTIVE_HINT),
   }),
   async execute(args, ctx) {
     if (!ctx.delegate) {

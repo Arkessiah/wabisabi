@@ -10,6 +10,7 @@ import type { ToolSpec } from "../tools/index.js";
 import type { ProvidersConfig } from "../config/schema.js";
 import { OllamaCluster, type ClusterNodeStatus } from "./ollama-cluster.js";
 import { authManager } from "../auth/index.js";
+import { SUBAGENT_ROLE_HEADER, type SubagentRole } from "@wabisabi/core";
 
 // ── Types ──────────────────────────────────────────────────────
 
@@ -34,7 +35,7 @@ export interface CLIOptions {
    * Set on a subagent's client (ARK-483): sent to Substratum as
    * x-substratum-task so model "auto" picks a model sized for the role.
    */
-  subagentRole?: "search" | "summarize" | "review";
+  subagentRole?: SubagentRole;
 }
 
 export interface ToolCall {
@@ -567,7 +568,7 @@ export class ApiClient {
       const url = await this.chatUrl();
       const headers = await this.getHeaders();
       if (this.subagentRole && url === `${this.substratumUrl}/v1/chat/completions`) {
-        headers["x-substratum-task"] = this.subagentRole;
+        headers[SUBAGENT_ROLE_HEADER] = this.subagentRole;
       }
       const response = await this.fetchRetry(
         url,
