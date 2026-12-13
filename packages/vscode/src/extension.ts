@@ -108,7 +108,7 @@ export async function activate(context: vscode.ExtensionContext) {
                   done++;
                   progress.report({
                     increment: total ? 100 / total : 0,
-                    message: `${e.run.model} ${e.run.ok ? "answered" : "failed"} (${done}/${total})`,
+                    message: `${e.run.model} ${e.run.ok ? (e.run.truncated ? "answered (cut off)" : "answered") : "failed"} (${done}/${total})`,
                   });
                 }
               },
