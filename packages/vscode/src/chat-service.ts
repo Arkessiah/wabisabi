@@ -479,6 +479,8 @@ export class ChatService {
     if (agent === this.agent) return;
     this.agent = agent;
     this.conversationHistory = [];
+    // A new conversation asks again, as after clearing the chat.
+    this.toolExecutor.resetSessionGrants();
   }
 
   /** Follow the agent setting; say so when that restarts the conversation. */

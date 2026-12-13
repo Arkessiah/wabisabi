@@ -133,6 +133,27 @@ describe("ChatService against an OpenAI-compatible server", () => {
     assert.equal(toolMsg.content, "Tool call was rejected by the user.");
   });
 
+  it("switching agent starts a new conversation that asks again", async () => {
+    const asked: string[] = [];
+    const answers = ["session", "deny"] as const;
+    const gate: import("../tool-executor").ToolGate = {
+      permissions: () => ({}),
+      confirm: async (title: string) => { asked.push(title); return answers[asked.length - 1] ?? "deny"; },
+    };
+    const config = { agent: "build" };
+    const { s } = service(config, gate);
+    await s.sendMessage("create x.txt");
+    assert.equal(fs.existsSync(path.join(workspace, "x.txt")), true);
+    fs.rmSync(path.join(workspace, "x.txt"));
+
+    s.setAgent("plan");
+    s.setAgent("build");
+    config.agent = "build";
+    await s.sendMessage("create x.txt");
+    assert.equal(asked.length, 2);
+    assert.equal(fs.existsSync(path.join(workspace, "x.txt")), false);
+  });
+
   it("PLAN does not write even when the model calls write", async () => {
     const { s } = service({ agent: "plan" });
     await s.sendMessage("create x.txt");
