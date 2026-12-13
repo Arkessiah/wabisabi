@@ -75,6 +75,8 @@ import { ProgramMdManager } from "../context/program-md.js";
 // Tools that modify files - auto-log to PLAN.md
 const MUTATING_TOOLS = new Set(["write", "edit", "bash"]);
 const MAX_TOOL_ITERATIONS = 25; // Safety limit for tool-calling loop
+/** maxSubagentsPerMessage when the config predates it. */
+const DEFAULT_MAX_SUBAGENTS = 4;
 
 // ── Base Agent ──────────────────────────────────────────────────
 
@@ -102,6 +104,18 @@ export abstract class BaseAgent {
    * not leak into the chat's requests.
    */
   private async delegate(req: { role: SubagentRole; objective: string }): ReturnType<NonNullable<ToolContext["delegate"]>> {
+    // Counted before any await, so subagents started in parallel see each other.
+    const cap = configManager.getMerged().maxSubagentsPerMessage ?? DEFAULT_MAX_SUBAGENTS;
+    if (this.subagentsThisMessage >= cap) {
+      return {
+        ok: false,
+        text: `the limit of ${cap} subagents per message is reached (maxSubagentsPerMessage). Do the rest yourself.`,
+        line: `${req.role} · not started (limit ${cap})`,
+        model: null,
+        tokens: 0,
+      };
+    }
+    this.subagentsThisMessage++;
     const viaSubstratum = await this.client.usesSubstratum().catch(() => false);
     const client = new ApiClient({
       ...this.opts,
@@ -120,6 +134,27 @@ export abstract class BaseAgent {
     } finally {
       client.destroy();
     }
+  }
+
+  /** Subagents started for the current message of the user (reset per message). */
+  private subagentsThisMessage = 0;
+
+  /**
+   * Runs one turn's tool calls. `task` calls start together, before the rest,
+   * so subagents run in parallel; everything else runs one by one, in order,
+   * as before (writes must not race). Results keep the model's order.
+   */
+  private async executeToolCalls(
+    calls: ToolCall[],
+  ): Promise<Array<{ call: ToolCall; result: { args: Record<string, unknown>; output: string; title: string } }>> {
+    const parallel = new Map(
+      calls.filter((c) => c.function.name === "task").map((c) => [c.id, this.executeToolCall(c)] as const),
+    );
+    const out = [];
+    for (const call of calls) {
+      out.push({ call, result: await (parallel.get(call.id) ?? this.executeToolCall(call)) });
+    }
+    return out;
   }
 
   /** Last auto-loaded skill block, to avoid re-injecting it every turn. */
@@ -1513,6 +1548,7 @@ export abstract class BaseAgent {
         }
 
         // Add user message
+        this.subagentsThisMessage = 0;
         this.conversationHistory.push({ role: "user", content: trimmed });
         await sessionManager.addMessage({
           role: "user",
@@ -1533,9 +1569,7 @@ export abstract class BaseAgent {
             tool_calls: result.tool_calls,
           });
 
-          for (const call of result.tool_calls) {
-            const toolResult = await this.executeToolCall(call);
-
+          for (const { call, result: toolResult } of await this.executeToolCalls(result.tool_calls)) {
             // Cortex post-tool: summarize long outputs to save context
             let contextOutput = toolResult.output;
             if (
