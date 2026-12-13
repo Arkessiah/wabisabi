@@ -68,6 +68,8 @@ export interface LLMClientOptions {
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
+  /** Sent with every request; a subagent's role header (never auth: that is set below). */
+  extraHeaders?: Record<string, string>;
 }
 
 // ── LLMClient ────────────────────────────────────────────────────
@@ -81,6 +83,7 @@ export class LLMClient {
   private temperature: number;
   private maxTokens: number;
   private timeoutMs: number;
+  private extraHeaders: Record<string, string>;
 
   constructor(opts: LLMClientOptions) {
     this.baseUrl = opts.baseUrl.replace(/\/$/, "");
@@ -91,6 +94,7 @@ export class LLMClient {
     this.temperature = opts.temperature ?? 0.7;
     this.maxTokens = opts.maxTokens ?? 4096;
     this.timeoutMs = opts.timeoutMs ?? 120_000;
+    this.extraHeaders = opts.extraHeaders ?? {};
   }
 
   get modelName(): string {
@@ -103,6 +107,7 @@ export class LLMClient {
 
   private async getHeaders(forceRefresh = false): Promise<Record<string, string>> {
     const headers: Record<string, string> = {
+      ...this.extraHeaders,
       "Content-Type": "application/json",
       Accept: "text/event-stream",
     };
