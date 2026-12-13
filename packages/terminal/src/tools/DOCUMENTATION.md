@@ -47,6 +47,7 @@ como resultado.
 | `write`, `edit` | `allowFileWrite` | `false` |
 | `bash` | `allowBash` | `false` |
 | `skill` | `allowFileRead` | `true` |
+| `task` | `allowDelegate` | `true` |
 
 `checkPermission` lee la config **mergeada** (global + proyecto) en cada llamada, no cacheada.
 
@@ -68,6 +69,20 @@ funcionaba**. Se resuelve al default del esquema.
 
 Pasó de verdad al añadir estas tres: un `configManager.update("tools", {...})` con las seis claves
 antiguas dejó `git` denegado y tumbó 9 tests. El fallo no era del test.
+
+## `task`: subagentes (ARK-483)
+
+`task` delega un trabajo **de solo lectura** (roles `search`, `summarize`, `review`) en un
+subagente, que corre con su propio bucle y solo puede usar `read`, `grep`, `glob` y `list`.
+Un subagente no delega otra vez. El contrato (roles, tools, presupuesto de 8 pasos y 4096
+tokens, el bucle y el orden en paralelo) vive en **`@wabisabi/core`** (`core/src/subagent.ts`)
+y lo comparten el CLI y la extensión; `agents/subagent.ts` solo lo reexporta.
+
+- Contra Substratum pide el modelo `auto` con la cabecera `x-substratum-task: <rol>` y
+  Substratum elige un modelo para ese rol; sin Substratum usa el modelo del chat.
+- Varias `task` en un mismo turno arrancan **en paralelo**; el resto de tools siguen en orden.
+  Los resultados vuelven en el orden del modelo, por posición (no por id).
+- Como mucho `maxSubagentsPerMessage` (0–16, 4 por defecto) por mensaje del usuario.
 
 ## Validación de rutas
 
