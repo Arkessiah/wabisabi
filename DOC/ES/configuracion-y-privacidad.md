@@ -59,6 +59,44 @@ Mismos campos; se mergea con la global y **gana el proyecto**.
 VS Code lee del mismo fichero y permite sobrescribir desde los settings
 (`wabisabi.substratumUrl`, `wabisabi.ollamaUrl`, etc.).
 
+## Temperatura
+
+`temperature` (0–2, **0,7 por defecto**; decisión de Antonio, 2026-12-13) se manda en cada
+petición, en el CLI y en la extensión. Antes el CLI la tenía en el esquema pero no la enviaba.
+
+| Rango | Para qué | Qué se pierde |
+|---|---|---|
+| 0 – 0,3 | Editar código y usar tools: menos tool calls mal formadas y nombres inventados | Puede repetirse o atascarse en un enfoque |
+| 0,4 – 0,8 | Explicar, planificar, chat diario | De vez en cuando una tool call o un edit sale mal y hay que reintentar |
+| 0,9 – 2 | Lluvia de ideas, nombres | Más fallos en código, tool calls rotas y datos inventados; por encima de 1,2 a menudo pierde el sentido |
+
+Algunos modelos la ignoran o la recortan.
+
+- **CLI:** `wabisabi config --wizard` → *Temperature*, que explica los rangos y la guarda en la
+  config global. La del proyecto, si la fija, gana.
+- **VS Code:** ajuste `wabisabi.temperature`, con la misma explicación. Si no se ha tocado,
+  manda `config.jsonc`; si no, 0,7. Un valor fuera de 0–2 se ignora.
+
+## Permisos de write, edit y bash en VS Code
+
+La extensión lee `tools.allowFileWrite` y `tools.allowBash` **solo de la config global**, y en
+cada llamada, así que un cambio se aplica sin recargar. Nunca de la del proyecto, porque esa llega
+con el repo: un repo clonado no debe poder desactivar la pregunta.
+
+| Valor | CLI | VS Code |
+|---|---|---|
+| `false` o ausente | **deniega** la tool | **pregunta** en un modal: *Allow once* / *Allow for this session* / cerrar = denegar |
+| `true` | pregunta igualmente, salvo `/approve` | ejecuta sin preguntar |
+
+La diferencia es **intencionada** (Antonio, 2026-12-13) y está comentada en `ToolGate`
+(`packages/vscode/src/tool-executor.ts`). En las dos superficies, si se deniega, el modelo
+recibe «Tool call was rejected by the user.».
+
+- *Allow for this session* vale para ese permiso (ficheros **o** bash, no los dos) hasta que se
+  limpia el chat.
+- Un comando que parece destructivo (`rm -rf`, `dd`, `mkfs`, `format`, `drop`, `delete from`)
+  **pregunta siempre**, aunque `allowBash` sea `true`, y solo ofrece *Allow once*.
+
 ## Autenticación
 
 ### Estrategias (en orden)
