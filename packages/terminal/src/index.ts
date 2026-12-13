@@ -30,6 +30,7 @@ import { updateTodoTool } from "./tools/update-todo.js";
 import { gitTool } from "./tools/git.js";
 import { webTool } from "./tools/web.js";
 import { skillTool } from "./tools/skill.js";
+import { taskTool } from "./tools/task.js";
 
 toolRegistry.register(readTool);
 toolRegistry.register(writeTool);
@@ -43,6 +44,7 @@ toolRegistry.register(updateTodoTool);
 toolRegistry.register(gitTool);
 toolRegistry.register(webTool);
 toolRegistry.register(skillTool);
+toolRegistry.register(taskTool);
 
 // Load global config
 configManager.loadGlobal();

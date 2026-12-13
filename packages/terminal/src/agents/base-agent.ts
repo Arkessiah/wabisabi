@@ -61,6 +61,14 @@ import type { TerminalIO } from "../tui/types.js";
 import { LegacyTerminalIO } from "../tui/legacy-io.js";
 import { agentSwitcher } from "../services/agent-switcher.js";
 import { cortexEngine } from "../cortex/index.js";
+import {
+  DEFAULT_SUBAGENT_BUDGET,
+  SUBAGENT_TOOL_IDS,
+  describeSubagent,
+  runSubagent,
+  type SubagentRole,
+} from "./subagent.js";
+import type { ToolContext } from "../tools/index.js";
 import { detectTestCommand, runAutofixLoop, type AutofixConfig } from "../services/autofix-loop.js";
 import { ProgramMdManager } from "../context/program-md.js";
 
@@ -85,6 +93,33 @@ export abstract class BaseAgent {
     this.opts = opts;
     this.client = new ApiClient(opts);
     this.io = io || new LegacyTerminalIO();
+  }
+
+  /**
+   * The `task` tool's subagent (ARK-483). Against Substratum it asks for "auto"
+   * with its role, so Substratum picks the model; otherwise it uses the chat's
+   * own model. A fresh client per subagent: its role header and output cap must
+   * not leak into the chat's requests.
+   */
+  private async delegate(req: { role: SubagentRole; objective: string }): ReturnType<NonNullable<ToolContext["delegate"]>> {
+    const viaSubstratum = await this.client.usesSubstratum().catch(() => false);
+    const client = new ApiClient({
+      ...this.opts,
+      model: viaSubstratum ? "auto" : this.client.model,
+      maxTokens: DEFAULT_SUBAGENT_BUDGET.maxTokens,
+      subagentRole: req.role,
+    });
+    try {
+      const r = await runSubagent(req, {
+        client,
+        toolSpecs: toolRegistry.toToolSpecs([...SUBAGENT_TOOL_IDS]),
+        executeTool: (id, args, ctx) => toolRegistry.execute(id, args, ctx),
+        projectRoot: projectContext.getProjectRoot(),
+      });
+      return { ok: r.ok, text: r.text, line: describeSubagent(r), model: r.model, tokens: r.tokens };
+    } finally {
+      client.destroy();
+    }
   }
 
   /** Last auto-loaded skill block, to avoid re-injecting it every turn. */
@@ -1076,6 +1111,7 @@ export abstract class BaseAgent {
     try {
       const result = await toolRegistry.execute(call.function.name, args, {
         projectRoot: projectContext.getProjectRoot(),
+        delegate: (req) => this.delegate(req),
       });
 
       spinner.stop(

@@ -19,11 +19,12 @@ import { webTool } from "../web.js";
 import { updatePlanTool } from "../update-plan.js";
 import { updateTodoTool } from "../update-todo.js";
 import { skillTool } from "../skill.js";
+import { taskTool } from "../task.js";
 
 // El mismo conjunto que registra src/index.ts.
 const REGISTERED = [
   readTool, writeTool, editTool, bashTool, grepTool, globTool, listTool,
-  gitTool, webTool, updatePlanTool, updateTodoTool, skillTool,
+  gitTool, webTool, updatePlanTool, updateTodoTool, skillTool, taskTool,
 ];
 for (const t of REGISTERED) toolRegistry.register(t);
 
@@ -50,5 +51,10 @@ describe("ninguna tool corre sin puerta", () => {
     expect(d.allowGit).toBe(true);
     expect(d.allowWeb).toBe(true);
     expect(d.allowPlanWrite).toBe(true);
+  });
+
+  test("task (subagentes de solo lectura) viene encendida, y se puede apagar", () => {
+    expect(ToolPermissionsSchema.parse({}).allowDelegate).toBe(true);
+    expect(ToolPermissionsSchema.parse({ allowDelegate: false }).allowDelegate).toBe(false);
   });
 });

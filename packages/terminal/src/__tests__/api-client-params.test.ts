@@ -295,3 +295,64 @@ describe("contribute (D77)", () => {
     });
   });
 });
+
+describe("subagent role (ARK-483)", () => {
+  const withServer = async (run: (url: string, seen: Array<string | null>) => Promise<void>) => {
+    const seen: Array<string | null> = [];
+    const server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        if (req.method === "GET") return Response.json({ data: [{ id: "auto" }], models: [{ name: "m" }] });
+        seen.push(req.headers.get("x-substratum-task"));
+        return Response.json(
+          { id: "x", object: "chat.completion", created: 0, model: "auto", choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }] },
+          { headers: { "x-routed-model": "qwen-small" } },
+        );
+      },
+    });
+    try {
+      await run(`http://localhost:${server.port}`, seen);
+    } finally {
+      server.stop(true);
+    }
+  };
+
+  it("sends the role to Substratum and reads the model it chose", async () => {
+    await withServer(async (url, seen) => {
+      const client = new ApiClient({ model: "auto", substratum: url, provider: "substratum", subagentRole: "search" });
+      try {
+        expect(await client.usesSubstratum()).toBe(true);
+        const res = await client.chatWithTools([{ role: "user", content: "hi" }], []);
+        expect(res.model).toBe("qwen-small");
+        expect(seen).toEqual(["search"]);
+      } finally {
+        client.destroy();
+      }
+    });
+  });
+
+  it("does not send the role to Ollama", async () => {
+    await withServer(async (url, seen) => {
+      const client = new ApiClient({ model: "m", ollama: url, provider: "ollama", subagentRole: "search" });
+      try {
+        expect(await client.usesSubstratum()).toBe(false);
+        await client.chatWithTools([{ role: "user", content: "hi" }], []);
+        expect(seen).toEqual([null]);
+      } finally {
+        client.destroy();
+      }
+    });
+  });
+
+  it("a chat client without a role sends no role header", async () => {
+    await withServer(async (url, seen) => {
+      const client = new ApiClient({ model: "auto", substratum: url, provider: "substratum" });
+      try {
+        await client.chatWithTools([{ role: "user", content: "hi" }], []);
+        expect(seen).toEqual([null]);
+      } finally {
+        client.destroy();
+      }
+    });
+  });
+});
