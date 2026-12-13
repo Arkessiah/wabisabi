@@ -116,3 +116,43 @@ describe("parseBillingInfo", () => {
     });
   });
 });
+
+describe("getBillingInfo", () => {
+  it("devuelve null al vencer el plazo si Substratum acepta y no contesta (el host inalcanzable solo se ha probado a mano)", async () => {
+    const server = Bun.serve({ port: 0, fetch: () => new Promise<Response>(() => {}) });
+    const client = new ApiClient({ model: "m", substratum: `http://localhost:${server.port}` });
+    try {
+      const started = Date.now();
+      expect(await client.getBillingInfo(200)).toBeNull();
+      expect(Date.now() - started).toBeLessThan(2000);
+    } finally {
+      client.destroy();
+      server.stop(true);
+    }
+  });
+
+  it("lee el saldo cuando Substratum contesta", async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch: () => Response.json({ planId: "pro", creditBalanceFormatted: "12,00 €" }),
+    });
+    const client = new ApiClient({ model: "m", substratum: `http://localhost:${server.port}` });
+    try {
+      expect(await client.getBillingInfo()).toMatchObject({ planId: "pro", balance: "12,00 €" });
+    } finally {
+      client.destroy();
+      server.stop(true);
+    }
+  });
+
+  it("un error HTTP es fallo (null), no una cuenta vacía", async () => {
+    const server = Bun.serve({ port: 0, fetch: () => new Response("no", { status: 401 }) });
+    const client = new ApiClient({ model: "m", substratum: `http://localhost:${server.port}` });
+    try {
+      expect(await client.getBillingInfo()).toBeNull();
+    } finally {
+      client.destroy();
+      server.stop(true);
+    }
+  });
+});
