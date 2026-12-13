@@ -22,6 +22,12 @@ beforeAll(async () => {
 
 let workspace: string;
 
+/** Every gated tool already allowed in config: nothing asks. */
+const allowAll: import("../tool-executor").ToolGate = {
+  permissions: () => ({ allowFileWrite: true, allowBash: true }),
+  confirm: async () => "deny" as const,
+};
+
 beforeEach(() => {
   workspace = fs.mkdtempSync(path.join(os.tmpdir(), "wabisabi-agents-"));
 });
@@ -30,14 +36,14 @@ describe("ToolExecutor enforces the agent's tools", () => {
   const writeArgs = JSON.stringify({ filePath: "out.txt", content: "hi" });
 
   it("denies write to the PLAN agent and writes nothing", async () => {
-    const result = await new ToolExecutor(workspace).execute("write", writeArgs, "plan");
+    const result = await new ToolExecutor(workspace, allowAll).execute("write", writeArgs, "plan");
     assert.match(result.output, /PLAN agent cannot use "write"/);
     assert.equal(fs.existsSync(path.join(workspace, "out.txt")), false);
   });
 
   it("denies bash to the SEARCH agent and runs nothing", async () => {
     const marker = path.join(workspace, "ran");
-    const result = await new ToolExecutor(workspace).execute(
+    const result = await new ToolExecutor(workspace, allowAll).execute(
       "bash",
       JSON.stringify({ command: `touch ${marker}` }),
       "search",
@@ -47,18 +53,18 @@ describe("ToolExecutor enforces the agent's tools", () => {
   });
 
   it("calls a made-up tool unknown, not read-only", async () => {
-    const result = await new ToolExecutor(workspace).execute("web", "{}", "build");
+    const result = await new ToolExecutor(workspace, allowAll).execute("web", "{}", "build");
     assert.equal(result.output, "Unknown tool: web");
   });
 
   it("lets the BUILD agent write", async () => {
-    await new ToolExecutor(workspace).execute("write", writeArgs, "build");
+    await new ToolExecutor(workspace, allowAll).execute("write", writeArgs, "build");
     assert.equal(fs.readFileSync(path.join(workspace, "out.txt"), "utf-8"), "hi");
   });
 
   it("still lets PLAN read", async () => {
     fs.writeFileSync(path.join(workspace, "a.txt"), "hello");
-    const result = await new ToolExecutor(workspace).execute("read", JSON.stringify({ filePath: "a.txt" }), "plan");
+    const result = await new ToolExecutor(workspace, allowAll).execute("read", JSON.stringify({ filePath: "a.txt" }), "plan");
     assert.match(result.output, /hello/);
   });
 });
@@ -90,7 +96,7 @@ describe("ChatService against an OpenAI-compatible server", () => {
   });
   afterAll(() => server.stop(true));
 
-  const service = (config: { agent: string }) => {
+  const service = (config: { agent: string }, gate = allowAll) => {
     const notices: string[] = [];
     const cfg = Object.assign(config, {
       model: "m", strategy: "local", ollamaUrl: `http://localhost:${server.port}`,
@@ -100,7 +106,7 @@ describe("ChatService against an OpenAI-compatible server", () => {
       onToken: () => {}, onStatus: () => {}, onToolCall: () => {}, onError: () => {},
       onTrace: () => {},
       onNotice: (t) => notices.push(t),
-    });
+    }, gate);
     return { s, notices };
   };
 
@@ -111,6 +117,20 @@ describe("ChatService against an OpenAI-compatible server", () => {
     await s.sendMessage("create x.txt");
     assert.equal(fs.readFileSync(path.join(workspace, "x.txt"), "utf-8"), "x");
     assert.match(requests[0].messages[0].content, /Do not ask for permission first/);
+  });
+
+  it("BUILD without allowFileWrite asks, and a denial reaches the model, not the disk", async () => {
+    const asked: string[] = [];
+    const denyAll: import("../tool-executor").ToolGate = {
+      permissions: () => ({}),
+      confirm: async (title: string) => { asked.push(title); return "deny" as const; },
+    };
+    const { s } = service({ agent: "build" }, denyAll);
+    await s.sendMessage("create x.txt");
+    assert.equal(fs.existsSync(path.join(workspace, "x.txt")), false);
+    assert.equal(asked.length, 1);
+    const toolMsg = requests[1].messages.find((m: any) => m.role === "tool");
+    assert.equal(toolMsg.content, "Tool call was rejected by the user.");
   });
 
   it("PLAN does not write even when the model calls write", async () => {

@@ -21,6 +21,55 @@ export interface ToolResult {
 
 export type AgentType = "build" | "plan" | "search";
 
+/** The config keys that gate tools with side effects, as the CLI names them. */
+export type GatedPermission = "allowFileWrite" | "allowBash";
+
+/** What the person answered when asked to allow a tool call. */
+export type ConfirmAnswer = "once" | "session" | "deny";
+
+/**
+ * Who decides whether write, edit and bash may run. Injected so the executor
+ * never runs a side effect without one (tests pass their own).
+ *
+ * DIFFERENT FROM THE CLI ON PURPOSE (Antonio, 2026-12-13): in the CLI a
+ * permission set to false DENIES the tool, and true still asks unless
+ * /approve is on. Here false (or absent) ASKS in a modal, and true runs
+ * without asking. Commands that look destructive ask either way.
+ */
+export interface ToolGate {
+  /**
+   * Read on every call, so a change to config.jsonc applies at once. Only the
+   * GLOBAL config: a project's .wabisabi/config.jsonc comes with the repo, and
+   * a cloned repo must not be able to switch the question off.
+   */
+  permissions(): Partial<Record<GatedPermission, boolean>>;
+  /** `detail` is what will run or change; `allowSession` false offers "once" only. */
+  confirm(title: string, detail: string, allowSession: boolean): Promise<ConfirmAnswer>;
+}
+
+const ALLOW_ONCE = "Allow once";
+const ALLOW_SESSION = "Allow for this session";
+
+/** The ToolGate's question as a VS Code modal; closing it means deny. */
+export async function confirmInVsCode(title: string, detail: string, allowSession: boolean): Promise<ConfirmAnswer> {
+  const choices = allowSession ? [ALLOW_ONCE, ALLOW_SESSION] : [ALLOW_ONCE];
+  const choice = await vscode.window.showWarningMessage(title, { modal: true, detail }, ...choices);
+  if (choice === ALLOW_SESSION) return "session";
+  if (choice === ALLOW_ONCE) return "once";
+  return "deny";
+}
+
+/** A modal is not a diff viewer: long edits are shown cut. */
+function clip(text: string, max = 1500): string {
+  return text.length > max ? `${text.slice(0, max)}\n… (${text.length - max} more chars)` : text;
+}
+
+/** Same wording as the CLI, so the model reads a refusal the same way in both. */
+const REJECTED = "Tool call was rejected by the user.";
+
+/** Asks whatever allowBash says: these are hard to undo. */
+const DANGEROUS_COMMAND = /\b(rm\s+-rf|dd\s+|mkfs|format|drop\s+|delete\s+from)\b/i;
+
 // ── Path security ────────────────────────────────────────────────
 
 function validatePath(filePath: string, workspaceRoot: string): string {
@@ -41,7 +90,32 @@ function addLineNumbers(content: string, offset = 0): string {
 // ── ToolExecutor ─────────────────────────────────────────────────
 
 export class ToolExecutor {
-  constructor(private workspaceRoot: string) {}
+  /** Permissions granted with "Allow for this session"; cleared with the chat. */
+  private sessionGrants = new Set<GatedPermission>();
+
+  constructor(
+    private workspaceRoot: string,
+    private gate: ToolGate,
+  ) {}
+
+  /** A new chat starts asking again. */
+  resetSessionGrants(): void {
+    this.sessionGrants.clear();
+  }
+
+  /**
+   * Whether a gated tool call may go ahead. Checked here, before the side
+   * effect: the prompt telling the model it may act is not the authority.
+   */
+  private async allowed(permission: GatedPermission, title: string, detail: string, risky = false): Promise<boolean> {
+    if (!risky && (this.gate.permissions()[permission] === true || this.sessionGrants.has(permission))) {
+      return true;
+    }
+    // A risky call is allowed once at most: "for this session" must not cover it.
+    const answer = await this.gate.confirm(title, detail, !risky);
+    if (answer === "session") this.sessionGrants.add(permission);
+    return answer !== "deny";
+  }
 
   /**
    * The agent's tool list is enforced here, not only by what the model is
@@ -205,17 +279,10 @@ export class ToolExecutor {
   }
 
   private async toolBash(args: { command: string }): Promise<ToolResult> {
-    // Safety: ask VS Code confirmation for destructive commands
-    const dangerous = /\b(rm\s+-rf|dd\s+|mkfs|format|drop\s+|delete\s+from)\b/i;
-    if (dangerous.test(args.command)) {
-      const choice = await vscode.window.showWarningMessage(
-        `WabiSabi wants to run: ${args.command}`,
-        { modal: true },
-        "Allow",
-      );
-      if (choice !== "Allow") {
-        return { title: "bash", output: "Command rejected by user" };
-      }
+    const risky = DANGEROUS_COMMAND.test(args.command);
+    const title = risky ? "WabiSabi wants to run a destructive command" : "WabiSabi wants to run a command";
+    if (!(await this.allowed("allowBash", title, args.command, risky))) {
+      return { title: "bash", output: REJECTED };
     }
 
     try {
@@ -241,6 +308,9 @@ export class ToolExecutor {
     if (!content.includes(args.search)) {
       return { title: "edit", output: `Search string not found in ${args.filePath}` };
     }
+    if (!(await this.allowed("allowFileWrite", "WabiSabi wants to edit a file", clip(`${args.filePath}\n\n- ${args.search}\n+ ${args.replace}`)))) {
+      return { title: "edit", output: REJECTED };
+    }
     const updated = content.replace(args.search, args.replace);
     fs.writeFileSync(resolved, updated, "utf-8");
     return { title: `edit ${args.filePath}`, output: `Replaced ${args.search.length} chars` };
@@ -248,6 +318,10 @@ export class ToolExecutor {
 
   private async toolWrite(args: { filePath: string; content: string }): Promise<ToolResult> {
     const resolved = validatePath(args.filePath, this.workspaceRoot);
+    const action = fs.existsSync(resolved) ? "overwrite" : "create";
+    if (!(await this.allowed("allowFileWrite", `WabiSabi wants to ${action} a file`, `${args.filePath} (${args.content.length} chars)`))) {
+      return { title: "write", output: REJECTED };
+    }
     const dir = path.dirname(resolved);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });

@@ -114,6 +114,25 @@ export class WabiSabiConfig {
     vscode.workspace.getConfiguration("wabisabi").update("defaultAgent", agent, true);
   }
 
+  /**
+   * tools.allowFileWrite / tools.allowBash from ~/.wabisabi/config.jsonc, read
+   * fresh on every call (the cached copy would keep a revoked permission until
+   * reload). Never the project's config: it comes with the repo. A missing or
+   * unreadable file grants nothing, so the tool asks.
+   */
+  toolPermissions(home = os.homedir()): { allowFileWrite?: boolean; allowBash?: boolean } {
+    try {
+      const raw = fs.readFileSync(path.join(home, ".wabisabi", "config.jsonc"), "utf-8");
+      const tools = JSON.parse(stripJsonComments(raw))?.tools;
+      return {
+        allowFileWrite: tools?.allowFileWrite === true,
+        allowBash: tools?.allowBash === true,
+      };
+    } catch {
+      return {};
+    }
+  }
+
   // ── Global config reading ───────────────────────────────────
 
   getGlobalConfig(): Record<string, any> | null {
