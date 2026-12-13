@@ -20,16 +20,23 @@ import { gitTool } from "../tools/git.js";
 const TEST_DIR = join(tmpdir(), `wabisabi-test-${Date.now()}`);
 const ctx = { projectRoot: TEST_DIR };
 
+// In memory only: configManager.update would save to the user's REAL
+// ~/.wabisabi/config.jsonc and leave write and bash allowed there.
+const cfg = configManager as unknown as { globalConfig: Record<string, any> };
+let savedTools: unknown;
+
 beforeAll(() => {
   // Enable all tool permissions for tests
-  configManager.update("tools", {
+  savedTools = cfg.globalConfig.tools;
+  cfg.globalConfig.tools = {
+    ...cfg.globalConfig.tools,
     allowFileRead: true,
     allowFileWrite: true,
     allowBash: true,
     allowGrep: true,
     allowGlob: true,
     allowList: true,
-  });
+  };
 
   mkdirSync(join(TEST_DIR, "src"), { recursive: true });
   writeFileSync(
@@ -48,6 +55,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
+  cfg.globalConfig.tools = savedTools;
   rmSync(TEST_DIR, { recursive: true, force: true });
 });
 
