@@ -21,6 +21,8 @@ export interface OracleModelRun {
   model: string;
   role: "reference" | "aggregator";
   ok: boolean;
+  /** Stopped at its output cap: the answer is incomplete. */
+  truncated?: boolean;
   content?: string;
   error?: string;
   latency_ms: number;
@@ -210,8 +212,9 @@ export function formatCost(cents: number | null): string {
 export function formatProgress(run: OracleModelRun): string {
   const secs = (run.latency_ms / 1000).toFixed(1);
   const what = run.role === "aggregator" ? "synthesis" : "answer";
+  const cut = run.truncated ? ", cut off at its limit" : "";
   return run.ok
-    ? chalk.dim(`  ✓ ${run.model} ${what} (${secs}s, ${run.usage.total_tokens} tokens)`)
+    ? chalk.dim(`  ✓ ${run.model} ${what} (${secs}s, ${run.usage.total_tokens} tokens${cut})`)
     : chalk.yellow(`  ✗ ${run.model}: ${run.error ?? "failed"}`);
 }
 
@@ -222,7 +225,7 @@ export function formatUsageTable(answer: Pick<OracleAnswer, "models" | "usage">)
     String(m.usage.prompt_tokens),
     String(m.usage.completion_tokens),
     formatCost(m.cost_cents),
-    m.ok ? "ok" : "failed",
+    m.ok ? (m.truncated ? "ok (cut off)" : "ok") : "failed",
   ]);
   const total = [
     "Total",

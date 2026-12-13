@@ -16,7 +16,7 @@ const ANSWER: OracleAnswer = {
   models: [
     { model: "llama", role: "reference", ok: true, content: "Sí.", latency_ms: 900, usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 }, cost_cents: 0 },
     { model: "gpt", role: "reference", ok: false, error: "timed out", latency_ms: 120000, usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }, cost_cents: null },
-    { model: "agg", role: "aggregator", ok: true, latency_ms: 1500, usage: { prompt_tokens: 30, completion_tokens: 12, total_tokens: 42 }, cost_cents: 0.5 },
+    { model: "agg", role: "aggregator", ok: true, truncated: true, latency_ms: 1500, usage: { prompt_tokens: 30, completion_tokens: 12, total_tokens: 42 }, cost_cents: 0.5 },
   ],
   usage: { prompt_tokens: 40, completion_tokens: 16, total_tokens: 56, cost_cents: 0.5 },
 };
@@ -142,6 +142,8 @@ describe("formatting", () => {
   test("the table has a row per model and the total", () => {
     const plain = formatUsageTable(ANSWER).replace(/\x1b\[[0-9;]*m/g, "");
     expect(plain).toContain("agg (synthesis)");
+    expect(plain).toMatch(/agg \(synthesis\).*ok \(cut off\)/);
+    expect(plain).toMatch(/llama\s+10\s+4\s+\$0\.0000\s+ok$/m);
     expect(plain).toMatch(/gpt\s+0\s+0\s+—\s+failed/);
     expect(plain).toMatch(/Total\s+40\s+16\s+\$0\.0050/);
   });

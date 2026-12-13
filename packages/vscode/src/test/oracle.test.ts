@@ -7,7 +7,7 @@ const ANSWER: OracleAnswer = {
   models: [
     { model: "llama", role: "reference", ok: true, content: "Yes.", latency_ms: 900, usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 }, cost_cents: 0 },
     { model: "gpt", role: "reference", ok: false, error: "timed out", latency_ms: 120000, usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }, cost_cents: null },
-    { model: "agg", role: "aggregator", ok: true, latency_ms: 1500, usage: { prompt_tokens: 30, completion_tokens: 12, total_tokens: 42 }, cost_cents: 0.5 },
+    { model: "agg", role: "aggregator", ok: true, truncated: true, latency_ms: 1500, usage: { prompt_tokens: 30, completion_tokens: 12, total_tokens: 42 }, cost_cents: 0.5 },
   ],
   usage: { prompt_tokens: 40, completion_tokens: 16, total_tokens: 56, cost_cents: 0.5 },
 };
@@ -64,7 +64,8 @@ describe("oracleMarkdown", () => {
     const md = oracleMarkdown("Is 17 prime?", ANSWER);
     expect(md).toContain("> Is 17 prime?");
     expect(md).toContain("Yes, 17 is prime.");
-    expect(md).toContain("| agg (synthesis) | 30 | 12 | $0.0050 | ok |");
+    expect(md).toContain("| agg (synthesis) | 30 | 12 | $0.0050 | ok (cut off) |");
+    expect(md).toContain("| llama | 10 | 4 | $0.0000 | ok |");
     expect(md).toContain("| gpt | 0 | 0 | — | failed: timed out |");
     expect(md).toContain("| **Total** | **40** | **16** | **$0.0050** | |");
     expect(md).toContain("### llama\n\nYes.");

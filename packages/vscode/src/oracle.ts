@@ -15,6 +15,8 @@ export interface OracleModelRun {
   model: string;
   role: "reference" | "aggregator";
   ok: boolean;
+  /** Stopped at its output cap: the answer is incomplete. */
+  truncated?: boolean;
   content?: string;
   error?: string;
   latency_ms: number;
@@ -124,7 +126,7 @@ function cost(cents: number | null): string {
 export function usageTable(answer: Pick<OracleAnswer, "models" | "usage">): string {
   const rows = answer.models.map(
     (m) =>
-      `| ${m.model}${m.role === "aggregator" ? " (synthesis)" : ""} | ${m.usage.prompt_tokens} | ${m.usage.completion_tokens} | ${cost(m.cost_cents)} | ${m.ok ? "ok" : `failed: ${m.error ?? ""}`} |`,
+      `| ${m.model}${m.role === "aggregator" ? " (synthesis)" : ""} | ${m.usage.prompt_tokens} | ${m.usage.completion_tokens} | ${cost(m.cost_cents)} | ${m.ok ? (m.truncated ? "ok (cut off)" : "ok") : `failed: ${m.error ?? ""}`} |`,
   );
   return [
     "| Model | In | Out | Cost | |",
