@@ -37,10 +37,12 @@ let statusBar: StatusBarManager;
 
 export async function activate(context: vscode.ExtensionContext) {
   const config = new WabiSabiConfig();
-  statusBar = new StatusBarManager(config);
+  // The installed version, so the user can tell which vsix is running.
+  const version = String(context.extension?.packageJSON?.version ?? "");
+  statusBar = new StatusBarManager(config, version);
 
   // Chat webview
-  const chatProvider = new ChatProvider(context.extensionUri, config);
+  const chatProvider = new ChatProvider(context.extensionUri, config, version);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("wabisabi.chat", chatProvider)
   );
