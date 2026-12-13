@@ -175,6 +175,24 @@ export function parseAccountProfile(data: unknown): AccountProfile {
 /** Why an account read failed: the caller tells the user what to do about it. */
 export type AccountReadFailure = "unauthorized" | "unavailable";
 
+export interface ContributeTargets {
+  communities: Array<{ id: string; name: string }>;
+  defaultCommunityId: string | null;
+}
+
+export type ContributeRequest =
+  | { amountCents: number; communityId?: string }
+  | { amountCents: number; recipientEmail: string };
+
+/**
+ * "unknown": no answer in time or the connection broke. The donation may have
+ * gone through; retrying with the SAME idempotency key never charges twice.
+ */
+export type ContributeResult =
+  | { kind: "done"; donationId: string; amountCents: number; replayed: boolean }
+  | { kind: "rejected"; status: number; message: string }
+  | { kind: "unknown" };
+
 export class ApiClient {
   private substratumUrl: string;
   private substratumEnabled: boolean;
@@ -741,7 +759,7 @@ export class ApiClient {
   }
 
   /**
-   * GET a Substratum account endpoint with a hard deadline. The deadline is a
+   * Call a Substratum account endpoint (GET, or POST with `post`) with a hard deadline. The deadline is a
    * race, not only the abort: Bun (1.2) does not reject a fetch still stuck
    * connecting to an unreachable host when it is aborted, and `billing` /
    * `account` hung forever. Any failure, the deadline included, is null.
@@ -749,6 +767,7 @@ export class ApiClient {
   private async getAccountJson(
     path: string,
     timeoutMs: number,
+    post?: { json: unknown; headers?: Record<string, string> },
   ): Promise<{ status: number; body: unknown } | null> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -760,12 +779,15 @@ export class ApiClient {
     });
     const request = (async () => {
       try {
-        const headers = await this.getHeaders();
+        const headers = { ...(await this.getHeaders()), ...post?.headers };
         const res = await fetch(`${this.substratumUrl}${path}`, {
           signal: controller.signal,
           headers,
+          ...(post ? { method: "POST", body: JSON.stringify(post.json) } : {}),
         });
-        return { status: res.status, body: res.ok ? await res.json() : null };
+        // The error body too: it carries the server's reason (and for
+        // /contribute, the communities to choose from).
+        return { status: res.status, body: await res.json().catch(() => null) };
       } catch {
         return null;
       }
@@ -799,6 +821,54 @@ export class ApiClient {
     if (res.status === 401 || res.status === 403) return "unauthorized";
     if (res.status < 200 || res.status >= 300) return "unavailable";
     return parseAccountProfile(res.body);
+  }
+
+  /** Where the user can donate (GET /v1/billing/contribute/targets). */
+  async getContributeTargets(timeoutMs = 5000): Promise<ContributeTargets | AccountReadFailure> {
+    const res = await this.getAccountJson("/v1/billing/contribute/targets", timeoutMs);
+    if (!res) return "unavailable";
+    if (res.status === 401 || res.status === 403) return "unauthorized";
+    if (res.status < 200 || res.status >= 300) return "unavailable";
+    const d = (res.body && typeof res.body === "object" ? res.body : {}) as Record<string, unknown>;
+    const communities = Array.isArray(d.communities)
+      ? d.communities.filter(
+          (c): c is { id: string; name: string } =>
+            !!c && typeof c === "object" && typeof (c as any).id === "string" && typeof (c as any).name === "string",
+        )
+      : [];
+    const def = typeof d.defaultCommunityId === "string" ? d.defaultCommunityId : null;
+    return { communities, defaultCommunityId: def };
+  }
+
+  /**
+   * Donate prepaid credit (POST /v1/billing/contribute, D77). The caller keeps
+   * `idempotencyKey` and reuses it to retry an "unknown" outcome.
+   */
+  async contribute(req: ContributeRequest, idempotencyKey: string, timeoutMs = 15000): Promise<ContributeResult> {
+    const res = await this.getAccountJson("/v1/billing/contribute", timeoutMs, {
+      json: req,
+      headers: { "Idempotency-Key": idempotencyKey },
+    });
+    if (!res) return { kind: "unknown" };
+    const d = (res.body && typeof res.body === "object" ? res.body : {}) as Record<string, any>;
+    if (res.status >= 200 && res.status < 300 && typeof d.donation?.id === "string") {
+      return {
+        kind: "done",
+        donationId: d.donation.id,
+        amountCents: typeof d.donation.amountCents === "number" ? d.donation.amountCents : req.amountCents,
+        replayed: d.replayed === true,
+      };
+    }
+    // A 2xx we cannot read probably did go through: unknown, never "failed".
+    if (res.status >= 200 && res.status < 300) return { kind: "unknown" };
+    // A 5xx without a reason from Substratum may come from a proxy after the
+    // charge: unknown, not failed. A 502 with a reason is the gateway's own answer.
+    if (res.status >= 500 && typeof d.error !== "string") return { kind: "unknown" };
+    return {
+      kind: "rejected",
+      status: res.status,
+      message: typeof d.error === "string" ? d.error : `HTTP ${res.status}`,
+    };
   }
 
   async listModels(): Promise<string[]> {

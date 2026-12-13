@@ -207,3 +207,80 @@ describe("getAccountProfile", () => {
     expect(parseAccountProfile(null).email).toBeNull();
   });
 });
+
+describe("contribute (D77)", () => {
+  const withServer = async (
+    handler: (req: Request) => Response | Promise<Response>,
+    run: (client: ApiClient, seen: Array<{ path: string; key: string | null; body: unknown }>) => Promise<void>,
+  ) => {
+    const seen: Array<{ path: string; key: string | null; body: unknown }> = [];
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        seen.push({
+          path: new URL(req.url).pathname,
+          key: req.headers.get("Idempotency-Key"),
+          body: req.method === "POST" ? await req.json() : null,
+        });
+        return handler(req);
+      },
+    });
+    const client = new ApiClient({ model: "m", substratum: `http://localhost:${server.port}` });
+    try {
+      await run(client, seen);
+    } finally {
+      client.destroy();
+      server.stop(true);
+    }
+  };
+
+  it("manda la clave de idempotencia y el cuerpo, y lee la donación", async () => {
+    await withServer(
+      () => Response.json({ donation: { id: "don-1", amountCents: 500 }, replayed: false }, { status: 201 }),
+      async (client, seen) => {
+        expect(await client.contribute({ amountCents: 500, communityId: "c1" }, "k-1")).toEqual({
+          kind: "done", donationId: "don-1", amountCents: 500, replayed: false,
+        });
+        expect(seen).toEqual([{ path: "/v1/billing/contribute", key: "k-1", body: { amountCents: 500, communityId: "c1" } }]);
+      },
+    );
+  });
+
+  it("un rechazo con motivo es rejected, con el motivo de Substratum", async () => {
+    await withServer(
+      () => Response.json({ error: "Your credit balance does not cover this donation" }, { status: 402 }),
+      async (client) => {
+        expect(await client.contribute({ amountCents: 500 }, "k-1")).toEqual({
+          kind: "rejected", status: 402, message: "Your credit balance does not cover this donation",
+        });
+      },
+    );
+  });
+
+  it("sin respuesta a tiempo es unknown, nunca failed", async () => {
+    await withServer(() => new Promise<Response>(() => {}), async (client) => {
+      expect(await client.contribute({ amountCents: 500 }, "k-1", 200)).toEqual({ kind: "unknown" });
+    });
+  });
+
+  it("un 5xx sin motivo (un proxy) o un 2xx ilegible son unknown", async () => {
+    await withServer(() => new Response("<html>bad gateway</html>", { status: 502 }), async (client) => {
+      expect(await client.contribute({ amountCents: 500 }, "k-1")).toEqual({ kind: "unknown" });
+    });
+    await withServer(() => new Response("ok", { status: 201 }), async (client) => {
+      expect(await client.contribute({ amountCents: 500 }, "k-1")).toEqual({ kind: "unknown" });
+    });
+  });
+
+  it("lee los destinos y su comunidad por defecto; sin sesión es unauthorized", async () => {
+    await withServer(
+      () => Response.json({ communities: [{ id: "c1", name: "Uno" }, { bad: 1 }], defaultCommunityId: "c1" }),
+      async (client) => {
+        expect(await client.getContributeTargets()).toEqual({ communities: [{ id: "c1", name: "Uno" }], defaultCommunityId: "c1" });
+      },
+    );
+    await withServer(() => Response.json({ error: "no" }, { status: 403 }), async (client) => {
+      expect(await client.getContributeTargets()).toBe("unauthorized");
+    });
+  });
+});
