@@ -9,7 +9,7 @@
 import { LLMClient, type ChatMessage, type StreamResult, type ToolCall, type ToolSpec } from "./llm-client";
 import { ProviderManager } from "./provider-manager";
 import { pickModel } from "./models";
-import { ToolExecutor, type AgentType } from "./tool-executor";
+import { ToolExecutor, confirmInVsCode, type AgentType, type ToolGate } from "./tool-executor";
 import type { WabiSabiConfig } from "./config";
 
 // ── Types ────────────────────────────────────────────────────────
@@ -153,13 +153,14 @@ export class ChatService {
     config: WabiSabiConfig,
     workspaceRoot: string,
     callbacks: ChatServiceCallbacks,
+    gate: ToolGate = { permissions: () => config.toolPermissions(), confirm: confirmInVsCode },
   ) {
     this.config = config;
     this.workspaceRoot = workspaceRoot;
     this.callbacks = callbacks;
     this.agent = toAgent(config.agent);
     this.providerManager = new ProviderManager(config);
-    this.toolExecutor = new ToolExecutor(workspaceRoot);
+    this.toolExecutor = new ToolExecutor(workspaceRoot, gate);
   }
 
   /**
@@ -470,6 +471,7 @@ export class ChatService {
   clearHistory(): void {
     this.conversationHistory = [];
     this.client = null; // Force re-resolve provider on next message
+    this.toolExecutor.resetSessionGrants();
   }
 
   /** Switch agent type. The conversation restarts, with the new agent's prompt. */
