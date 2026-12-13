@@ -32,7 +32,9 @@ export class ChatProvider implements vscode.WebviewViewProvider {
 
   constructor(
     private readonly extensionUri: vscode.Uri,
-    private readonly config: WabiSabiConfig
+    private readonly config: WabiSabiConfig,
+    /** Installed extension version, shown under the input. */
+    private readonly version = "",
   ) {}
 
   resolveWebviewView(
@@ -190,6 +192,7 @@ export class ChatProvider implements vscode.WebviewViewProvider {
     #send { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
     #send:hover { background: var(--vscode-button-hoverBackground); }
     #stop { background: var(--vscode-errorForeground); color: #fff; display: none; }
+    #version { padding: 0 8px 4px; font-size: 10px; color: var(--vscode-descriptionForeground); text-align: right; background: var(--vscode-sideBar-background); }
   </style>
 </head>
 <body>
@@ -199,6 +202,7 @@ export class ChatProvider implements vscode.WebviewViewProvider {
     <button id="send" class="btn">Send</button>
     <button id="stop" class="btn">Stop</button>
   </div>
+  ${this.version ? `<div id="version">WabiSabi v${this.version.replace(/[^0-9A-Za-z.+-]/g, "")}</div>` : ""}
   <script>
     const vscode = acquireVsCodeApi();
     const messagesEl = document.getElementById('messages');

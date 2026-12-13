@@ -11,7 +11,10 @@ import type { WabiSabiConfig } from "./config";
 export class StatusBarManager implements vscode.Disposable {
   private item: vscode.StatusBarItem;
 
-  constructor(private readonly config: WabiSabiConfig) {
+  constructor(
+    private readonly config: WabiSabiConfig,
+    private readonly version = "",
+  ) {
     this.item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
     this.item.command = "wabisabi.switchAgent";
     this.update();
@@ -23,7 +26,8 @@ export class StatusBarManager implements vscode.Disposable {
     const model = this.config.model;
     const strategy = this.config.strategy;
     this.item.text = `$(robot) [${agent}] ${model} | ${strategy}`;
-    this.item.tooltip = `WabiSabi: ${agent} agent, ${model}, ${strategy}`;
+    const name = this.version ? `WabiSabi v${this.version}` : "WabiSabi";
+    this.item.tooltip = `${name}: ${agent} agent, ${model}, ${strategy}`;
   }
 
   dispose() {
