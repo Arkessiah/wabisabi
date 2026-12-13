@@ -127,6 +127,18 @@ export class LLMClient {
     return fetch(url, { ...init, headers: await this.getHeaders(true) });
   }
 
+  /**
+   * POST JSON to another endpoint of the same server (e.g. /v1/oracle), with
+   * the same auth and the same one-time retry on 401.
+   */
+  async post(path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+    return this.authedFetch(`${this.baseUrl}${path}`, {
+      method: "POST",
+      body: JSON.stringify(body),
+      signal,
+    });
+  }
+
   /** Model ids the provider serves (GET /v1/models); empty when it cannot say. */
   async listModels(timeoutMs = 5000): Promise<string[]> {
     try {

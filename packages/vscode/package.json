@@ -33,6 +33,10 @@
         "title": "WabiSabi: Settings"
       },
       {
+        "command": "wabisabi.askOracle",
+        "title": "WabiSabi: Ask the Oracle"
+      },
+      {
         "command": "wabisabi.switchAgent",
         "title": "WabiSabi: Switch Agent"
       },
