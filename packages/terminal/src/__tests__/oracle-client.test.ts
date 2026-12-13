@@ -99,6 +99,30 @@ describe("askOracle", () => {
     expect(err.message).toMatch(/no Oracle yet/);
   });
 
+  test("gives up on a server that never answers, without hanging", async () => {
+    fetchSpy = spyOn(globalThis, "fetch").mockImplementation((() => new Promise(() => {})) as any);
+    const err = await askOracle("q", { connectTimeoutMs: 30 }).catch((e) => e);
+    expect(err).toBeInstanceOf(OracleError);
+    expect(err.message).toMatch(/Could not reach Substratum at http:\/\/localhost:8080/);
+  });
+
+  test("the connect limit does not cut a run that is already streaming", async () => {
+    let push!: (s: string) => void;
+    let end!: () => void;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        push = (s) => c.enqueue(new TextEncoder().encode(s));
+        end = () => c.close();
+      },
+    });
+    mockFetch(new Response(body, { status: 200 }));
+    const pending = askOracle("q", { connectTimeoutMs: 20 });
+    await new Promise((r) => setTimeout(r, 60)); // well past the connect limit
+    push(`event: answer\ndata: ${JSON.stringify(ANSWER)}\n\n`);
+    end();
+    expect((await pending).content).toBe("Sí, 17 es primo.");
+  });
+
   test("keeps what a failed run spent", async () => {
     const failed = { ...ANSWER, content: undefined, error: { message: "None of the models answered", code: "no_reference_answers" } };
     mockFetch(new Response(sse(["error", failed]), { status: 200 }));
