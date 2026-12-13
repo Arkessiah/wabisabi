@@ -718,21 +718,37 @@ export class ApiClient {
   /**
    * The account as Substratum reports it (GET /v1/billing). A field it does not
    * send is null, never 0: a made-up zero reads as "nothing left".
+   *
+   * The deadline is a race, not only the abort: Bun (1.2) does not reject a
+   * fetch still stuck connecting to an unreachable host when it is aborted,
+   * and `billing` / `account` hung forever. Timing out returns null (failure).
    */
-  async getBillingInfo(): Promise<BillingInfo | null> {
+  async getBillingInfo(timeoutMs = 5000): Promise<BillingInfo | null> {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        resolve(null);
+      }, timeoutMs);
+    });
+    const request = (async (): Promise<BillingInfo | null> => {
+      try {
+        const headers = await this.getHeaders();
+        const res = await fetch(`${this.substratumUrl}/v1/billing`, {
+          signal: controller.signal,
+          headers,
+        });
+        if (!res.ok) return null;
+        return parseBillingInfo(await res.json());
+      } catch {
+        return null;
+      }
+    })();
     try {
-      const headers = await this.getHeaders();
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch(`${this.substratumUrl}/v1/billing`, {
-        signal: controller.signal,
-        headers,
-      });
-      clearTimeout(timeout);
-      if (!res.ok) return null;
-      return parseBillingInfo(await res.json());
-    } catch {
-      return null;
+      return await Promise.race([request, deadline]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
