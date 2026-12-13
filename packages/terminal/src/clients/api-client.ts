@@ -150,6 +150,31 @@ export function parseBillingInfo(data: unknown): BillingInfo {
   };
 }
 
+export interface AccountProfile {
+  id: string | null;
+  email: string | null;
+  role: string | null;
+  status: string | null;
+  twoFactorEnabled: boolean | null;
+}
+
+/** Substratum's GET /me body ({ user: {...} }); a missing field is null. */
+export function parseAccountProfile(data: unknown): AccountProfile {
+  const root = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+  const u = (root.user && typeof root.user === "object" ? root.user : {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+  return {
+    id: str(u.id),
+    email: str(u.email),
+    role: str(u.role),
+    status: str(u.status),
+    twoFactorEnabled: typeof u.twoFactorEnabled === "boolean" ? u.twoFactorEnabled : null,
+  };
+}
+
+/** Why an account read failed: the caller tells the user what to do about it. */
+export type AccountReadFailure = "unauthorized" | "unavailable";
+
 export class ApiClient {
   private substratumUrl: string;
   private substratumEnabled: boolean;
@@ -716,14 +741,15 @@ export class ApiClient {
   }
 
   /**
-   * The account as Substratum reports it (GET /v1/billing). A field it does not
-   * send is null, never 0: a made-up zero reads as "nothing left".
-   *
-   * The deadline is a race, not only the abort: Bun (1.2) does not reject a
-   * fetch still stuck connecting to an unreachable host when it is aborted,
-   * and `billing` / `account` hung forever. Timing out returns null (failure).
+   * GET a Substratum account endpoint with a hard deadline. The deadline is a
+   * race, not only the abort: Bun (1.2) does not reject a fetch still stuck
+   * connecting to an unreachable host when it is aborted, and `billing` /
+   * `account` hung forever. Any failure, the deadline included, is null.
    */
-  async getBillingInfo(timeoutMs = 5000): Promise<BillingInfo | null> {
+  private async getAccountJson(
+    path: string,
+    timeoutMs: number,
+  ): Promise<{ status: number; body: unknown } | null> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<null>((resolve) => {
@@ -732,15 +758,14 @@ export class ApiClient {
         resolve(null);
       }, timeoutMs);
     });
-    const request = (async (): Promise<BillingInfo | null> => {
+    const request = (async () => {
       try {
         const headers = await this.getHeaders();
-        const res = await fetch(`${this.substratumUrl}/v1/billing`, {
+        const res = await fetch(`${this.substratumUrl}${path}`, {
           signal: controller.signal,
           headers,
         });
-        if (!res.ok) return null;
-        return parseBillingInfo(await res.json());
+        return { status: res.status, body: res.ok ? await res.json() : null };
       } catch {
         return null;
       }
@@ -750,6 +775,30 @@ export class ApiClient {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /**
+   * The account as Substratum reports it (GET /v1/billing). A field it does not
+   * send is null, never 0: a made-up zero reads as "nothing left".
+   * Any failure, timing out included, is null.
+   */
+  async getBillingInfo(timeoutMs = 5000): Promise<BillingInfo | null> {
+    const res = await this.getAccountJson("/v1/billing", timeoutMs);
+    if (!res || res.status < 200 || res.status >= 300) return null;
+    return parseBillingInfo(res.body);
+  }
+
+  /**
+   * Who is logged in, as Substratum reports it (GET /me). That route takes
+   * only a login session (Bearer JWT), so an API key alone reads as
+   * "unauthorized", which is a different fix from an unreachable server.
+   */
+  async getAccountProfile(timeoutMs = 5000): Promise<AccountProfile | AccountReadFailure> {
+    const res = await this.getAccountJson("/me", timeoutMs);
+    if (!res) return "unavailable";
+    if (res.status === 401 || res.status === 403) return "unauthorized";
+    if (res.status < 200 || res.status >= 300) return "unavailable";
+    return parseAccountProfile(res.body);
   }
 
   async listModels(): Promise<string[]> {

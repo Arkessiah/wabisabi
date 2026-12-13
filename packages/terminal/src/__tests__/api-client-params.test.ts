@@ -2,7 +2,7 @@
  * What the CLI sends to the provider and how it reads the account.
  */
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
-import { ApiClient, parseBillingInfo } from "../clients/api-client.js";
+import { ApiClient, parseAccountProfile, parseBillingInfo } from "../clients/api-client.js";
 
 describe("output cap", () => {
   let server: ReturnType<typeof Bun.serve>;
@@ -154,5 +154,56 @@ describe("getBillingInfo", () => {
       client.destroy();
       server.stop(true);
     }
+  });
+});
+
+describe("getAccountProfile", () => {
+  const withServer = async (
+    handler: (req: Request) => Response | Promise<Response>,
+    run: (client: ApiClient, seen: string[]) => Promise<void>,
+  ) => {
+    const seen: string[] = [];
+    const server = Bun.serve({ port: 0, fetch: (req) => { seen.push(new URL(req.url).pathname); return handler(req); } });
+    const client = new ApiClient({ model: "m", substratum: `http://localhost:${server.port}` });
+    try {
+      await run(client, seen);
+    } finally {
+      client.destroy();
+      server.stop(true);
+    }
+  };
+
+  it("lee el usuario de GET /me de Substratum", async () => {
+    await withServer(
+      () => Response.json({ user: { id: "u1", email: "a@b.c", role: "user", status: "active", twoFactorEnabled: false } }),
+      async (client, seen) => {
+        expect(await client.getAccountProfile()).toEqual({
+          id: "u1", email: "a@b.c", role: "user", status: "active", twoFactorEnabled: false,
+        });
+        expect(seen).toEqual(["/me"]);
+      },
+    );
+  });
+
+  it("sin sesión (401) dice unauthorized, no un perfil vacío", async () => {
+    await withServer(() => Response.json({ error: "Unauthorized" }, { status: 401 }), async (client) => {
+      expect(await client.getAccountProfile()).toBe("unauthorized");
+    });
+  });
+
+  it("un fallo del servidor o un plazo vencido dicen unavailable", async () => {
+    await withServer(() => new Response("boom", { status: 500 }), async (client) => {
+      expect(await client.getAccountProfile()).toBe("unavailable");
+    });
+    await withServer(() => new Promise<Response>(() => {}), async (client) => {
+      expect(await client.getAccountProfile(200)).toBe("unavailable");
+    });
+  });
+
+  it("un campo ausente sale null, no inventado", () => {
+    expect(parseAccountProfile({ user: { email: "a@b.c" } })).toEqual({
+      id: null, email: "a@b.c", role: null, status: null, twoFactorEnabled: null,
+    });
+    expect(parseAccountProfile(null).email).toBeNull();
   });
 });

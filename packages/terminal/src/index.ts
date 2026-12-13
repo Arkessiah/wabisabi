@@ -757,30 +757,40 @@ program
     const { accountRegister, accountProfile, accountBilling, accountSubscribe, accountMenu } =
       await import("./wizard/account-wizard.js");
 
-    // Billing is read from Substratum, like `wabisabi billing`.
-    let billingFailed = false;
-    const loadBilling = async () => {
-      const { ApiClient } = await import("./clients/api-client.js");
+    // Balance and profile are read from Substratum, like `wabisabi billing`.
+    // Any read that fails makes the command exit 1, not 0.
+    let readFailed = false;
+    const withClient = async <T>(read: (client: InstanceType<typeof ApiClient>) => Promise<T>) => {
       const client = new ApiClient(resolveOptions(program.opts() as CLIOptions));
       try {
-        const billing = await client.getBillingInfo();
-        if (!billing) billingFailed = true;
-        return billing;
+        return await read(client);
       } finally {
         client.destroy();
       }
     };
+    const { ApiClient } = await import("./clients/api-client.js");
+    const sources = {
+      billing: async () => {
+        const billing = await withClient((c) => c.getBillingInfo());
+        if (!billing) readFailed = true;
+        return billing;
+      },
+      profile: async () => {
+        const profile = await withClient((c) => c.getAccountProfile());
+        if (typeof profile === "string") readFailed = true;
+        return profile;
+      },
+    };
 
     if (cmdOpts.register) await accountRegister();
-    else if (cmdOpts.profile) await accountProfile();
-    else if (cmdOpts.billing) await accountBilling(loadBilling);
-    else if (cmdOpts.subscribe) await accountSubscribe();
+    else if (cmdOpts.profile) await accountProfile(sources);
+    else if (cmdOpts.billing) await accountBilling(sources);
+    else if (cmdOpts.subscribe) await accountSubscribe(sources);
     // No flag → interactive menu
-    else await accountMenu(loadBilling);
-    // A billing fetch that timed out may leave a socket Bun cannot cancel, and
-    // it would keep this one-shot command alive after the wizard is done.
-    // A balance that could not be read is a failure, not exit 0 (same as `billing`).
-    process.exit(billingFailed ? 1 : 0);
+    else await accountMenu(sources);
+    // A read that timed out may leave a socket Bun cannot cancel, and it would
+    // keep this one-shot command alive after the wizard is done.
+    process.exit(readFailed ? 1 : 0);
   });
 
 program
