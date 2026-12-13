@@ -7,6 +7,11 @@
  * Same behaviour as the CLI: allowed unless tools.allowDelegate is false, at
  * most maxSubagentsPerMessage per user message, read-only tools only, never
  * a modal (nothing they run has a side effect).
+ *
+ * DIFFERENT FROM THE CLI ON PURPOSE: the CLI reads both settings from the
+ * merged config (global + the project's .wabisabi/config.jsonc); here only the
+ * GLOBAL one counts, as with the tool permissions (config.toolPermissions):
+ * a cloned repo must not be able to raise the number of paid calls.
  */
 import {
   DEFAULT_SUBAGENT_BUDGET,
