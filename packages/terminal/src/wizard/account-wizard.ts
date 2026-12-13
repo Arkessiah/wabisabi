@@ -7,7 +7,14 @@
 
 import chalk from "chalk";
 import { askChoice, askInput, askConfirm } from "./prompts.js";
-import type { AccountProfile, AccountReadFailure, BillingInfo } from "../clients/api-client.js";
+import type {
+  AccountProfile,
+  AccountReadFailure,
+  BillingInfo,
+  ContributeRequest,
+  ContributeResult,
+  ContributeTargets,
+} from "../clients/api-client.js";
 
 const WEB_BASE = "https://wabisabi.dev";
 
@@ -97,6 +104,8 @@ export async function accountRegister(): Promise<void> {
 export interface AccountSources {
   billing: () => Promise<BillingInfo | null>;
   profile: () => Promise<AccountProfile | AccountReadFailure>;
+  contributeTargets: () => Promise<ContributeTargets | AccountReadFailure>;
+  contribute: (req: ContributeRequest, idempotencyKey: string) => Promise<ContributeResult>;
 }
 
 // ── Profile ─────────────────────────────────────────────────
@@ -169,45 +178,104 @@ export async function accountBilling(sources: AccountSources): Promise<void> {
   } else if (action === "subscribe") {
     await openBrowser(`${WEB_BASE}/billing/subscription`);
   } else if (action === "contribute") {
-    await contributeTokens();
+    await contributeCredit(sources);
   }
 }
 
-// ── Contribute Tokens ───────────────────────────────────────
+// ── Contribute Credit ───────────────────────────────────────
 
-async function contributeTokens(): Promise<void> {
-  console.log(chalk.bold("\n  Contribute to Community Pool\n"));
-  console.log(chalk.dim("  Your donated tokens help other developers use WabiSabi."));
-  console.log(chalk.dim("  Contributors get a badge and priority support.\n"));
+const DONATION_MIN_CENTS = 100;
+const DONATION_MAX_CENTS = 100_000;
+const MAX_UNKNOWN_RETRIES = 2;
 
-  const amount = await askInput("Tokens to contribute", "1000");
-  const numAmount = parseInt(amount, 10);
+/** "5", "5.5", "5,50" or "$5.50" dollars → cents; null when it is not an amount. */
+export function parseDollarsToCents(input: string): number | null {
+  const m = input.trim().replace(/^\$/, "").match(/^(\d+)(?:[.,](\d{1,2}))?$/);
+  if (!m) return null;
+  return Number(m[1]) * 100 + Number((m[2] ?? "0").padEnd(2, "0"));
+}
 
-  if (!numAmount || numAmount <= 0) {
-    console.log(chalk.red("  Invalid amount."));
+const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+
+/**
+ * Give prepaid credit to a community pool (the default) or to another user,
+ * through Substratum (D77). The donor cannot undo it (D78).
+ */
+async function contributeCredit(sources: AccountSources): Promise<void> {
+  console.log(chalk.bold("\n  Donate credit\n"));
+  console.log(chalk.dim("  Give part of your prepaid credit to a community you belong to, or to another user.\n"));
+
+  const targets = await sources.contributeTargets();
+  if (targets === "unauthorized") {
+    console.log(chalk.yellow("  Substratum needs a login session to donate (an API key is not enough)."));
+    console.log(chalk.dim("  Run: wabi login\n"));
+    return;
+  }
+  if (targets === "unavailable") {
+    console.log(chalk.yellow("  Could not reach Substratum to list where you can donate.\n"));
     return;
   }
 
-  const confirm = await askConfirm(`Contribute ${numAmount.toLocaleString()} tokens?`, true);
-  if (!confirm) return;
+  const ordered = [...targets.communities].sort(
+    (a, b) => Number(b.id === targets.defaultCommunityId) - Number(a.id === targets.defaultCommunityId),
+  );
+  const choices = [
+    ...ordered.map((c) => ({
+      value: `community:${c.id}`,
+      label: `Community: ${c.name}${c.id === targets.defaultCommunityId ? " (default)" : ""}`,
+    })),
+    { value: "user", label: "Another user (by email)" },
+  ];
+  const picked = choices.length === 1 ? "user" : await askChoice("Donate to", choices);
 
-  try {
-    const { authManager } = await import("../auth/index.js");
-    const headers = await authManager.getAuthHeaders();
-
-    const res = await fetch(`${WEB_BASE}/api/v1/billing/contribute`, {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({ amount: numAmount }),
-    });
-
-    if (res.ok) {
-      console.log(chalk.green(`  ✓ Contributed ${numAmount.toLocaleString()} tokens. Thank you!`));
-    } else {
-      console.log(chalk.red("  ✗ Contribution failed. Check your balance."));
+  let target: { communityId: string } | { recipientEmail: string };
+  let targetLabel: string;
+  if (picked === "user") {
+    const email = (await askInput("Recipient email")).trim();
+    if (!email.includes("@")) {
+      console.log(chalk.red("  Invalid email.\n"));
+      return;
     }
-  } catch {
-    console.log(chalk.red("  Connection error."));
+    target = { recipientEmail: email };
+    targetLabel = email;
+  } else {
+    const id = picked.slice("community:".length);
+    target = { communityId: id };
+    targetLabel = ordered.find((c) => c.id === id)?.name ?? id;
+  }
+
+  const amountCents = parseDollarsToCents(await askInput("Amount in USD", "5"));
+  if (amountCents === null || amountCents < DONATION_MIN_CENTS || amountCents > DONATION_MAX_CENTS) {
+    console.log(chalk.red(`  The amount must be between ${dollars(DONATION_MIN_CENTS)} and ${dollars(DONATION_MAX_CENTS)}.\n`));
+    return;
+  }
+
+  const sure = await askConfirm(`Donate ${dollars(amountCents)} to ${targetLabel}? You cannot undo it`, false);
+  if (!sure) return;
+
+  // One key for this donation and its retries: a retry never charges twice.
+  const key = crypto.randomUUID();
+  for (let attempt = 0; ; attempt++) {
+    const result = await sources.contribute({ amountCents, ...target }, key);
+    if (result.kind === "done") {
+      console.log(chalk.green(`  ✓ Donated ${dollars(result.amountCents)} to ${targetLabel}. Thank you!`));
+      console.log(chalk.dim(`  Reference: ${result.donationId}\n`));
+      return;
+    }
+    if (result.kind === "rejected") {
+      console.log(chalk.red(`  ✗ Donation refused: ${result.message}\n`));
+      return;
+    }
+    console.log(chalk.yellow("  No answer from Substratum: the donation may or may not have gone through."));
+    if (attempt >= MAX_UNKNOWN_RETRIES) {
+      console.log(chalk.dim("  Check it with: wabi billing\n"));
+      return;
+    }
+    const retry = await askConfirm("Retry? It is safe: the same donation is never charged twice", true);
+    if (!retry) {
+      console.log(chalk.dim("  Check it with: wabi billing\n"));
+      return;
+    }
   }
 }
 

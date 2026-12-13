@@ -12,7 +12,8 @@ import {
   sessionManager,
   workspaceTrust,
 } from "./services/index.js";
-import type { CLIOptions } from "./clients/api-client.js";
+import type { CLIOptions, ContributeRequest } from "./clients/api-client.js";
+import type { AccountSources } from "./wizard/account-wizard.js";
 import chalk from "chalk";
 
 // Register all tools
@@ -760,6 +761,8 @@ program
     // Balance and profile are read from Substratum, like `wabisabi billing`.
     // Any read that fails makes the command exit 1, not 0.
     let readFailed = false;
+    // The last donation attempt: refused or unknown is a failure (exit 1).
+    let donationFailed = false;
     const withClient = async <T>(read: (client: InstanceType<typeof ApiClient>) => Promise<T>) => {
       const client = new ApiClient(resolveOptions(program.opts() as CLIOptions));
       try {
@@ -780,7 +783,17 @@ program
         if (typeof profile === "string") readFailed = true;
         return profile;
       },
-    };
+      contributeTargets: async () => {
+        const targets = await withClient((c) => c.getContributeTargets());
+        if (typeof targets === "string") readFailed = true;
+        return targets;
+      },
+      contribute: async (req: ContributeRequest, key: string) => {
+        const result = await withClient((c) => c.contribute(req, key));
+        donationFailed = result.kind !== "done";
+        return result;
+      },
+    } satisfies AccountSources;
 
     if (cmdOpts.register) await accountRegister();
     else if (cmdOpts.profile) await accountProfile(sources);
@@ -790,7 +803,7 @@ program
     else await accountMenu(sources);
     // A read that timed out may leave a socket Bun cannot cancel, and it would
     // keep this one-shot command alive after the wizard is done.
-    process.exit(readFailed ? 1 : 0);
+    process.exit(readFailed || donationFailed ? 1 : 0);
   });
 
 program
