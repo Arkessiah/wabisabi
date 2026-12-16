@@ -61,6 +61,18 @@ Mismos campos; se mergea con la global y **gana el proyecto**.
 VS Code lee del mismo fichero y permite sobrescribir desde los settings
 (`wabisabi.substratumUrl`, `wabisabi.ollamaUrl`, etc.).
 
+## Modelo local y nube primero (extensión VS Code)
+
+`wabisabi.localModel` (o `localModel` en `config.jsonc`) es el modelo que se usa **cuando el chat
+cae en Ollama**. Vacío = el mismo `wabisabi.model`. Existe porque con `hybrid-cloud-first` el
+`model` nombra un modelo de Substratum que el Ollama local no suele tener; sin este ajuste la
+extensión cogía el primer modelo de chat que Ollama listara. Tiene que admitir *tool calling*.
+«WabiSabi: Switch Model» cambia `localModel` cuando el proveedor activo es Ollama y está puesto.
+
+Con `cloud` o `hybrid-cloud-first`, si Substratum no responde **y** Ollama no está en marcha, la
+extensión ya no sigue hasta un «Cannot reach substratum» genérico: avisa de que ninguno está
+disponible, por qué falló Substratum, y que hay que arrancar el modelo local y reenviar.
+
 ## Temperatura
 
 `temperature` (0–2, **0,7 por defecto**; decisión de Antonio, 2026-12-13) se manda en cada
