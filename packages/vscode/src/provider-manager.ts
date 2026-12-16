@@ -52,6 +52,12 @@ export class ProviderManager {
       if (ollamaOk) {
         return { type: "ollama", baseUrl: this.config.ollamaUrl, skipped };
       }
+      // Neither answers. Going on to Substratum would only fail later with a
+      // bare "Cannot reach"; say what is down and what to start instead.
+      throw new Error(
+        `Neither provider is available. Substratum: ${skipped}. Ollama is not running at ${this.config.ollamaUrl}: ` +
+          `start your local model (ollama serve) and send the message again.`,
+      );
     }
 
     // Local-first strategies (default)

@@ -61,6 +61,17 @@ export class WabiSabiConfig {
       || "llama3.2";
   }
 
+  /**
+   * The model to use when the chat lands on Ollama. Empty means `model`: a
+   * cloud-first setup names a Substratum model there, which a local Ollama
+   * usually does not have.
+   */
+  get localModel(): string {
+    return vscode.workspace.getConfiguration("wabisabi").get("localModel", "")
+      || this.getGlobalConfig()?.localModel
+      || "";
+  }
+
   get strategy(): string {
     return vscode.workspace.getConfiguration("wabisabi").get("providerStrategy", "")
       || this.getGlobalConfig()?.providerStrategy
@@ -112,6 +123,10 @@ export class WabiSabiConfig {
 
   setModel(model: string) {
     vscode.workspace.getConfiguration("wabisabi").update("model", model, true);
+  }
+
+  setLocalModel(model: string) {
+    vscode.workspace.getConfiguration("wabisabi").update("localModel", model, true);
   }
 
   setSubstratumUrl(url: string): Thenable<void> {

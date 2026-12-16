@@ -436,7 +436,8 @@ export class ChatService {
       client.setModel(SUBSTRATUM_AUTO_MODEL);
       return;
     }
-    const { model, substituted } = pickModel(this.config.model, this.availableModels);
+    const wanted = (this.providerType === "ollama" && this.config.localModel) || this.config.model;
+    const { model, substituted } = pickModel(wanted, this.availableModels);
     if (substituted && this.providerType === "substratum") {
       throw new Error(
         `Model "${this.config.model}" is not available on this server. Choose one with "WabiSabi: Switch Model" (available: ${this.availableModels.slice(0, 8).join(", ")}).`,
@@ -446,7 +447,7 @@ export class ChatService {
     client.setModel(model);
     if (substituted) {
       this.callbacks.onNotice(
-        `Model "${this.config.model}" is not available here; using "${model}". Change it with "WabiSabi: Switch Model".`,
+        `Model "${wanted}" is not available here; using "${model}". Change it with "WabiSabi: Switch Model".`,
       );
     }
   }

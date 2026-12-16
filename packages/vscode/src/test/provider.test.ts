@@ -58,9 +58,9 @@ describe("ProviderManager.checkSubstratum", () => {
 });
 
 describe("ChatService model choice", () => {
-  const service = (configured: string, providerType: "ollama" | "substratum", available: string[]) => {
+  const service = (configured: string, providerType: "ollama" | "substratum", available: string[], localModel = "") => {
     const statuses: string[] = [];
-    const s = new ChatService({ model: configured, agent: "build" } as any, "/tmp", {
+    const s = new ChatService({ model: configured, localModel, agent: "build" } as any, "/tmp", {
       onToken: () => {},
       onStatus: (t: string) => statuses.push(t),
       onToolCall: () => {},
@@ -99,11 +99,40 @@ describe("ChatService model choice", () => {
     assert.equal(c.modelName, "llama3.2");
   });
 
+  it("uses the local model on Ollama, not the cloud one", () => {
+    const { s, statuses } = service("qwen3.8:27b", "ollama", ["qwen2.5:7b", "qwen3-coder:30b"], "qwen3-coder:30b");
+    const c = client("qwen3.8:27b");
+    s.applyModel(c);
+    assert.equal(c.modelName, "qwen3-coder:30b");
+    assert.equal(statuses.length, 0);
+  });
+
+  it("ignores the local model on Substratum", () => {
+    const { s } = service("qwen3.8:27b", "substratum", ["qwen3.8:27b"], "qwen3-coder:30b");
+    const c = client("qwen3.8:27b");
+    s.applyModel(c);
+    assert.equal(c.modelName, "qwen3.8:27b");
+  });
+
   it("keeps a configured model the server has", () => {
     const { s, statuses } = service("qwen2.5:7b", "substratum", ["gpt-6-luna", "qwen2.5:7b"]);
     const c = client("qwen2.5:7b");
     s.applyModel(c);
     assert.equal(c.modelName, "qwen2.5:7b");
     assert.equal(statuses.length, 0);
+  });
+});
+
+describe("ProviderManager.resolve, cloud first", () => {
+  it("says that both are down instead of falling through to Substratum", async () => {
+    // Nothing listens on port 1: neither Substratum nor Ollama answers.
+    const manager = new ProviderManager({
+      strategy: "hybrid-cloud-first",
+      substratumEnabled: true,
+      substratumUrl: "http://127.0.0.1:1",
+      ollamaUrl: "http://127.0.0.1:1",
+    } as any) as any;
+    manager.readAuthToken = () => ({});
+    await assert.rejects(manager.resolve(), /Neither provider is available.*Ollama is not running at http:\/\/127\.0\.0\.1:1/);
   });
 });
