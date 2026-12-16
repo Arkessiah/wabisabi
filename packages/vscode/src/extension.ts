@@ -13,11 +13,11 @@ import { StatusBarManager } from "./status-bar";
 import { InlineCompletionProvider } from "./inline-completion";
 import { WabiSabiConfig } from "./config";
 import { checkFirstRun } from "./onboarding";
-import { ProviderManager } from "./provider-manager";
+import { ProviderManager, type ProviderType } from "./provider-manager";
 import { LLMClient } from "./llm-client";
 import { askOracle, oracleMarkdown, OracleError } from "./oracle";
 
-async function listProviderModels(config: WabiSabiConfig): Promise<string[]> {
+async function listProviderModels(config: WabiSabiConfig): Promise<{ models: string[]; type?: ProviderType }> {
   try {
     const provider = await new ProviderManager(config).resolve();
     const client = new LLMClient({
@@ -27,9 +27,9 @@ async function listProviderModels(config: WabiSabiConfig): Promise<string[]> {
       bearerToken: provider.bearerToken,
       tokenProvider: provider.tokenProvider,
     });
-    return await client.listModels();
+    return { models: await client.listModels(), type: provider.type };
   } catch {
-    return [];
+    return { models: [] };
   }
 }
 
@@ -153,18 +153,22 @@ export async function activate(context: vscode.ExtensionContext) {
 
     vscode.commands.registerCommand("wabisabi.switchModel", async () => {
       // Offer what the provider actually serves; type a name only when it cannot say.
-      const models = await listProviderModels(config);
+      const { models, type } = await listProviderModels(config);
+      // On Ollama with a local model set, that setting is the one in use.
+      const local = type === "ollama" && !!config.localModel;
+      const current = local ? config.localModel : config.model;
       const model = models.length
         ? (await vscode.window.showQuickPick(
-            models.map((id) => ({ label: id, description: id === config.model ? "current" : undefined })),
+            models.map((id) => ({ label: id, description: id === current ? "current" : undefined })),
             { placeHolder: "Select model" },
           ))?.label
         : await vscode.window.showInputBox({
             prompt: "Enter model name (the provider did not list its models)",
-            value: config.model,
+            value: current,
           });
       if (model) {
-        config.setModel(model);
+        if (local) config.setLocalModel(model);
+        else config.setModel(model);
         statusBar.update();
       }
     }),
