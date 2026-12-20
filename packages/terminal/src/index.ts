@@ -697,7 +697,25 @@ program
         });
       });
 
-      const ok = await authManager.loginTerminal(email, password);
+      const ok = await authManager.loginTerminal(email, password, async (c) => {
+        // Second factor (Substratum D84): what the account has and the server can do.
+        const usable = c.methods.filter((m) => m === "totp" || (m === "email" && c.emailCodesAvailable));
+        if (usable.length === 0) {
+          console.error("This account uses e-mail codes and this server cannot send e-mail.");
+          return null;
+        }
+        let method = usable.includes("totp") ? "totp" : "email";
+        if (usable.length > 1) {
+          const pick = (await ask("Second step — [1] authenticator app, [2] e-mail code: ")).trim();
+          method = pick === "2" ? "email" : "totp";
+        }
+        if (method === "email" && !(await c.sendEmailCode())) {
+          console.error("The code could not be sent.");
+          return null;
+        }
+        const code = (await ask(method === "totp" ? "Authenticator code: " : "Code from your e-mail: ")).trim();
+        return code ? { method, code } : null;
+      });
       if (ok) {
         console.log("✅ Authenticated successfully");
         const config = authManager.getConfig();
