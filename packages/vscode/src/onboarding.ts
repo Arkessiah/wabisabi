@@ -223,13 +223,9 @@ async function completeMfa(
     });
   const methods = Array.isArray(login.mfaMethods) ? login.mfaMethods : ["totp"];
   const usable = methods.filter((m) => m === "totp" || (m === "email" && login.emailCodesAvailable === true));
-  if (usable.length === 0) {
-    void vscode.window.showErrorMessage(
-      "This account uses e-mail codes and this server cannot send e-mail. Ask your administrator to reset your second factor.",
-    );
-    return null;
-  }
-  let method = usable.includes("totp") ? "totp" : "email";
+  // A recovery code (D88): 16 letters/digits, typed as XXXX-XXXX-XXXX-XXXX.
+  const isRecovery = (v: string) => /^[A-Z2-9]{16}$/.test(v.toUpperCase().replace(/[\s-]/g, ""));
+  let method = usable.includes("totp") ? "totp" : usable.length ? "email" : "recovery";
   if (usable.length > 1) {
     const pick = await vscode.window.showQuickPick(
       [
@@ -241,6 +237,11 @@ async function completeMfa(
     if (!pick) return null;
     method = pick.method;
   }
+  if (method === "recovery") {
+    void vscode.window.showWarningMessage(
+      "This account uses e-mail codes and this server cannot send e-mail. Use a recovery code, or ask your administrator to reset your second factor.",
+    );
+  }
   if (method === "email") {
     const r = await post("/auth/mfa/send", { method: "email" });
     const ok = r.ok && ((await r.json()) as { success?: boolean }).success === true;
@@ -250,12 +251,22 @@ async function completeMfa(
     }
   }
   const code = await vscode.window.showInputBox({
-    prompt: method === "totp" ? "6-digit code from your authenticator app" : "6-digit code from your e-mail",
+    prompt:
+      method === "recovery"
+        ? "Recovery code (XXXX-XXXX-XXXX-XXXX)"
+        : method === "totp"
+          ? "6-digit code from your authenticator app, or a recovery code"
+          : "6-digit code from your e-mail, or a recovery code",
     ignoreFocusOut: true,
-    validateInput: (v) => (/^\d{6}$/.test(v.trim()) ? null : "Enter the 6-digit code"),
+    validateInput: (v) =>
+      isRecovery(v) || (method !== "recovery" && /^\d{6}$/.test(v.trim()))
+        ? null
+        : method === "recovery"
+          ? "Enter a recovery code"
+          : "Enter the 6-digit code or a recovery code",
   });
   if (!code) return null;
-  const v = await post("/auth/mfa/verify", { method, code: code.trim() });
+  const v = await post("/auth/mfa/verify", { method: isRecovery(code) ? "recovery" : method, code: code.trim() });
   if (!v.ok) {
     void vscode.window.showErrorMessage("Invalid code. Please sign in again.");
     return null;

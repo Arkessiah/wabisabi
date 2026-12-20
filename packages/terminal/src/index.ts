@@ -653,7 +653,7 @@ program
   .description("🔑 Login to Substratum")
   .option("--device", "Use OAuth device-code flow instead of email/password")
   .action(async (cmdOpts: { device?: boolean }) => {
-    const { authManager } = await import("./auth/index.js");
+    const { authManager, mfaAnswerFor } = await import("./auth/index.js");
 
     if (cmdOpts.device) {
       console.log("Starting OAuth device-code flow...\n");
@@ -701,8 +701,9 @@ program
         // Second factor (Substratum D84): what the account has and the server can do.
         const usable = c.methods.filter((m) => m === "totp" || (m === "email" && c.emailCodesAvailable));
         if (usable.length === 0) {
-          console.error("This account uses e-mail codes and this server cannot send e-mail.");
-          return null;
+          console.error("This account uses e-mail codes and this server cannot send e-mail. Use a recovery code.");
+          const rc = (await ask("Recovery code: ")).trim();
+          return rc ? { method: "recovery", code: rc } : null;
         }
         let method = usable.includes("totp") ? "totp" : "email";
         if (usable.length > 1) {
@@ -713,8 +714,8 @@ program
           console.error("The code could not be sent.");
           return null;
         }
-        const code = (await ask(method === "totp" ? "Authenticator code: " : "Code from your e-mail: ")).trim();
-        return code ? { method, code } : null;
+        const code = await ask(method === "totp" ? "Authenticator code (or a recovery code): " : "Code from your e-mail (or a recovery code): ");
+        return mfaAnswerFor(method, code);
       });
       if (ok) {
         console.log("✅ Authenticated successfully");

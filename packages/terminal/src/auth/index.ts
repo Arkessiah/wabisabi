@@ -123,6 +123,21 @@ export interface MfaChallenge {
 }
 export type MfaAnswer = { method: string; code: string } | null;
 
+/**
+ * A recovery code (Substratum D88): 16 letters/digits, usually typed as
+ * XXXX-XXXX-XXXX-XXXX. Lets any code prompt also take one.
+ */
+export function looksLikeRecoveryCode(input: string): boolean {
+  return /^[A-Z2-9]{16}$/.test(input.toUpperCase().replace(/[\s-]/g, ""));
+}
+
+/** The answer for a typed code: a recovery code goes as such, else as `method`. */
+export function mfaAnswerFor(method: string, input: string): MfaAnswer {
+  const code = input.trim();
+  if (!code) return null;
+  return looksLikeRecoveryCode(code) ? { method: "recovery", code } : { method, code };
+}
+
 /** Finish a sign-in that asked for a second factor; returns the full session. */
 export async function completeMfa(
   baseUrl: string,

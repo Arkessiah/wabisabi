@@ -1,5 +1,5 @@
 import { describe, test, expect, afterEach, spyOn } from "bun:test";
-import { completeMfa } from "../auth/index.js";
+import { completeMfa, mfaAnswerFor, looksLikeRecoveryCode } from "../auth/index.js";
 
 // Second factor at CLI sign-in (substratum D84): the half-token is only used
 // against /auth/mfa/*, and the session comes from /auth/mfa/verify.
@@ -46,5 +46,16 @@ describe("completeMfa", () => {
     mockFetch(() => new Response("{}", { status: 401 }));
     expect(await completeMfa("http://gw", login, async () => ({ method: "totp", code: "000000" }))).toBeNull();
     expect(await completeMfa("http://gw", login, async () => null)).toBeNull();
+  });
+});
+
+
+describe("recovery codes at the prompt", () => {
+  test("a typed recovery code is sent as such, a 6-digit code as the chosen factor", () => {
+    expect(looksLikeRecoveryCode("abcd-efgh-jkmn-pq23")).toBe(true);
+    expect(looksLikeRecoveryCode("123456")).toBe(false);
+    expect(mfaAnswerFor("totp", " ABCD-EFGH-JKMN-PQ23 ")).toEqual({ method: "recovery", code: "ABCD-EFGH-JKMN-PQ23" });
+    expect(mfaAnswerFor("email", "123456")).toEqual({ method: "email", code: "123456" });
+    expect(mfaAnswerFor("totp", "   ")).toBeNull();
   });
 });

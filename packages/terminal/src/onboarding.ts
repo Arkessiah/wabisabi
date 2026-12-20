@@ -233,7 +233,7 @@ async function setupAccount(locale: string): Promise<boolean> {
  * substratum so the rest of the stack picks up the bearer token.
  */
 async function loginWithPassword(locale: string): Promise<boolean> {
-  const { authManager } = await import("./auth/index.js");
+  const { authManager, mfaAnswerFor } = await import("./auth/index.js");
 
   // Allow override via env so the user can target their local stack without
   // editing config first. Falls back to the public Substratum API.
@@ -273,10 +273,11 @@ async function loginWithPassword(locale: string): Promise<boolean> {
       // Second factor (D84): only what this account has and the server can do.
       const usable = c.methods.filter((m) => m === "totp" || (m === "email" && c.emailCodesAvailable));
       if (usable.length === 0) {
-        console.log(chalk.red(t(locale,
-          "  Esta cuenta usa codigo por correo y este servidor no puede enviarlo. Pide al administrador que te reinicie el segundo factor.",
-          "  This account uses e-mail codes and this server cannot send e-mail. Ask your administrator to reset your second factor.")));
-        return null;
+        console.log(chalk.yellow(t(locale,
+          "  Esta cuenta usa codigo por correo y este servidor no puede enviarlo. Usa un codigo de recuperacion, o pide al administrador que te reinicie el segundo factor.",
+          "  This account uses e-mail codes and this server cannot send e-mail. Use a recovery code, or ask your administrator to reset your second factor.")));
+        const rc = await askInput(t(locale, "Codigo de recuperacion", "Recovery code"));
+        return rc ? { method: "recovery", code: rc.trim() } : null;
       }
       let method = usable.includes("totp") ? "totp" : "email";
       if (usable.length > 1) {
@@ -291,9 +292,9 @@ async function loginWithPassword(locale: string): Promise<boolean> {
         return null;
       }
       const code = await askInput(method === "totp"
-        ? t(locale, "Codigo de la app autenticadora", "Authenticator app code")
-        : t(locale, "Codigo recibido por correo", "Code from your e-mail"));
-      return code ? { method, code: code.trim() } : null;
+        ? t(locale, "Codigo de la app autenticadora (o de recuperacion)", "Authenticator app code (or a recovery code)")
+        : t(locale, "Codigo recibido por correo (o de recuperacion)", "Code from your e-mail (or a recovery code)"));
+      return code ? mfaAnswerFor(method, code) : null;
     });
 
     if (ok) {
