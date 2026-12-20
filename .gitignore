@@ -144,7 +144,6 @@ vite.config.ts.timestamp-*
 #personal
 .DS_Store
 BASE/
-.claude/
 
 # Documentation (local planning files - never commit)
 *.md
@@ -167,14 +166,12 @@ BCK/
 PRODUCTION_ROADMAP.md
 DEPLOYMENT.md
 DOCKER.md
-AGENTS.md
 PLAN.md
 TODO.md
 *.md.bak
 
 # Benchmark reports (generated)
 benchmarks/report.json
-
 
 # VSCode extension build artifacts
 *.vsix
