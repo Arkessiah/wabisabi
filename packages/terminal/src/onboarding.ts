@@ -269,7 +269,32 @@ async function loginWithPassword(locale: string): Promise<boolean> {
     }
 
     console.log(chalk.dim(t(locale, "  Autenticando...", "  Authenticating...")));
-    const ok = await authManager.loginTerminal(email.trim(), password);
+    const ok = await authManager.loginTerminal(email.trim(), password, async (c) => {
+      // Second factor (D84): only what this account has and the server can do.
+      const usable = c.methods.filter((m) => m === "totp" || (m === "email" && c.emailCodesAvailable));
+      if (usable.length === 0) {
+        console.log(chalk.red(t(locale,
+          "  Esta cuenta usa codigo por correo y este servidor no puede enviarlo. Pide al administrador que te reinicie el segundo factor.",
+          "  This account uses e-mail codes and this server cannot send e-mail. Ask your administrator to reset your second factor.")));
+        return null;
+      }
+      let method = usable.includes("totp") ? "totp" : "email";
+      if (usable.length > 1) {
+        const useEmail = await askConfirm(
+          t(locale, "Usar codigo por correo en vez de la app autenticadora?", "Use an e-mail code instead of the authenticator app?"),
+          false,
+        );
+        method = useEmail ? "email" : "totp";
+      }
+      if (method === "email" && !(await c.sendEmailCode())) {
+        console.log(chalk.red(t(locale, "  No se pudo enviar el codigo.", "  The code could not be sent.")));
+        return null;
+      }
+      const code = await askInput(method === "totp"
+        ? t(locale, "Codigo de la app autenticadora", "Authenticator app code")
+        : t(locale, "Codigo recibido por correo", "Code from your e-mail"));
+      return code ? { method, code: code.trim() } : null;
+    });
 
     if (ok) {
       console.log(chalk.green(t(locale,

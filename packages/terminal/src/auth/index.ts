@@ -112,6 +112,50 @@ function decrypt(packed: string): string | null {
 
 // ── AuthManager ────────────────────────────────────────────────
 
+/** What the server allows for the second factor of this sign-in (D84). */
+export interface MfaChallenge {
+  /** Factors this account enrolled: "totp" (authenticator app) and/or "email". */
+  methods: string[];
+  /** False when the server cannot deliver e-mail codes (no provider, offline). */
+  emailCodesAvailable: boolean;
+  /** Ask the server to e-mail a code. Resolves false if it could not. */
+  sendEmailCode: () => Promise<boolean>;
+}
+export type MfaAnswer = { method: string; code: string } | null;
+
+/** Finish a sign-in that asked for a second factor; returns the full session. */
+export async function completeMfa(
+  baseUrl: string,
+  login: Record<string, unknown>,
+  onMfa: (challenge: MfaChallenge) => Promise<MfaAnswer>,
+): Promise<Record<string, unknown> | null> {
+  const pending = login.token as string;
+  const post = (path: string, body: unknown) =>
+    fetch(`${baseUrl}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${pending}` },
+      body: JSON.stringify(body),
+    });
+  const methods = Array.isArray(login.mfaMethods)
+    ? (login.mfaMethods as unknown[]).filter((m): m is string => typeof m === "string")
+    : ["totp"];
+  const answer = await onMfa({
+    methods,
+    emailCodesAvailable: login.emailCodesAvailable === true,
+    sendEmailCode: async () => {
+      const r = await post("/auth/mfa/send", { method: "email" });
+      if (!r.ok) return false;
+      return ((await r.json()) as { success?: boolean }).success === true;
+    },
+  });
+  if (!answer) return null;
+  const v = await post("/auth/mfa/verify", answer);
+  if (!v.ok) return null;
+  const done = (await v.json()) as Record<string, unknown>;
+  if (typeof done.accessToken !== "string") return null;
+  return { token: done.accessToken, refreshToken: done.refreshToken };
+}
+
 export class AuthManager {
   private config: AuthConfig | null = null;
   private authPath: string;
@@ -238,7 +282,11 @@ export class AuthManager {
    * user-management.authenticateUser so a dashboard-registered user can log in
    * through the CLI with the same credentials.
    */
-  async loginTerminal(email: string, password: string): Promise<boolean> {
+  async loginTerminal(
+    email: string,
+    password: string,
+    onMfa?: (challenge: MfaChallenge) => Promise<MfaAnswer>,
+  ): Promise<boolean> {
     const baseUrl = this.getSubstratumUrl();
     try {
       const res = await fetch(`${baseUrl}/terminal/auth/login`, {
@@ -247,10 +295,21 @@ export class AuthManager {
         body: JSON.stringify({ email, password, cliVersion: "1.0.0" }),
       });
       if (!res.ok) return false;
-      const data = (await res.json()) as Record<string, unknown>;
+      let data = (await res.json()) as Record<string, unknown>;
       if (typeof data.token !== "string") return false;
 
-      const payload = decodeJwt(data.token);
+      // Account with a second factor: the token is only a half-token, good
+      // for /auth/mfa/* and nothing else. Never store it as the session.
+      if (data.mfaRequired === true) {
+        if (!onMfa) return false;
+        const full = await completeMfa(baseUrl, data, onMfa);
+        if (!full) return false;
+        data = full;
+      }
+      const token = data.token;
+      if (typeof token !== "string") return false;
+
+      const payload = decodeJwt(token);
       // Prefer the user object the backend returns; fall back to JWT sub.
       const userObj = (data.user ?? {}) as Record<string, unknown>;
       const resolvedUserId =
@@ -258,13 +317,15 @@ export class AuthManager {
           ? userObj.id
           : typeof payload?.sub === "string"
             ? payload.sub
-            : undefined;
+            : typeof payload?.userId === "string"
+              ? payload.userId
+              : undefined;
       const resolvedEmail =
         typeof userObj.email === "string" ? userObj.email : email;
 
       this.config = {
         provider: "substratum",
-        accessToken: data.token,
+        accessToken: token,
         refreshToken:
           typeof data.refreshToken === "string" ? data.refreshToken : undefined,
         sessionId:

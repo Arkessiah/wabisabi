@@ -169,13 +169,24 @@ async function loginWithPassword(config: WabiSabiConfig): Promise<boolean> {
       );
       return false;
     }
-    const data = (await res.json()) as {
+    let data = (await res.json()) as {
       token: string;
       refreshToken?: string;
       sessionId?: string;
       expiresIn?: number;
       user?: { id: string; email: string };
+      mfaRequired?: boolean;
+      mfaMethods?: string[];
+      emailCodesAvailable?: boolean;
     };
+
+    // Second factor (D84). The token here is only a half-token: storing it as
+    // the session made every later call fail. Finish the sign-in first.
+    if (data.mfaRequired) {
+      const full = await completeMfa(substratumUrl, data);
+      if (!full) return false;
+      data = { ...data, token: full.accessToken, refreshToken: full.refreshToken, sessionId: undefined };
+    }
 
     writeStoredAuth({
       provider: "substratum",
@@ -197,6 +208,60 @@ async function loginWithPassword(config: WabiSabiConfig): Promise<boolean> {
     );
     return false;
   }
+}
+
+/** Ask for the second factor and exchange the half-token for a session. */
+async function completeMfa(
+  baseUrl: string,
+  login: { token: string; mfaMethods?: string[]; emailCodesAvailable?: boolean },
+): Promise<{ accessToken: string; refreshToken?: string } | null> {
+  const post = (path: string, body: unknown) =>
+    fetch(`${baseUrl}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${login.token}` },
+      body: JSON.stringify(body),
+    });
+  const methods = Array.isArray(login.mfaMethods) ? login.mfaMethods : ["totp"];
+  const usable = methods.filter((m) => m === "totp" || (m === "email" && login.emailCodesAvailable === true));
+  if (usable.length === 0) {
+    void vscode.window.showErrorMessage(
+      "This account uses e-mail codes and this server cannot send e-mail. Ask your administrator to reset your second factor.",
+    );
+    return null;
+  }
+  let method = usable.includes("totp") ? "totp" : "email";
+  if (usable.length > 1) {
+    const pick = await vscode.window.showQuickPick(
+      [
+        { label: "Authenticator app", method: "totp" },
+        { label: "E-mail code", method: "email" },
+      ],
+      { placeHolder: "Second step: how do you want to confirm it's you?", ignoreFocusOut: true },
+    );
+    if (!pick) return null;
+    method = pick.method;
+  }
+  if (method === "email") {
+    const r = await post("/auth/mfa/send", { method: "email" });
+    const ok = r.ok && ((await r.json()) as { success?: boolean }).success === true;
+    if (!ok) {
+      void vscode.window.showErrorMessage("The code could not be sent.");
+      return null;
+    }
+  }
+  const code = await vscode.window.showInputBox({
+    prompt: method === "totp" ? "6-digit code from your authenticator app" : "6-digit code from your e-mail",
+    ignoreFocusOut: true,
+    validateInput: (v) => (/^\d{6}$/.test(v.trim()) ? null : "Enter the 6-digit code"),
+  });
+  if (!code) return null;
+  const v = await post("/auth/mfa/verify", { method, code: code.trim() });
+  if (!v.ok) {
+    void vscode.window.showErrorMessage("Invalid code. Please sign in again.");
+    return null;
+  }
+  const done = (await v.json()) as { accessToken?: string; refreshToken?: string };
+  return typeof done.accessToken === "string" ? { accessToken: done.accessToken, refreshToken: done.refreshToken } : null;
 }
 
 async function pasteApiKey(_config: WabiSabiConfig): Promise<boolean> {
