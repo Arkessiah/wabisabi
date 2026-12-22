@@ -24,9 +24,13 @@ const defaultDeps: RefreshDeps = {
   now: () => Date.now(),
 };
 
-/** GitHub sign-ins refresh through GitHub, which only the CLI does. */
+/**
+ * GitHub sign-ins refresh through GitHub, and sign-ins from Substratum's OIDC issuer (`issuer`
+ * set, substratum D89) through that issuer: only the CLI does either. Sending those refresh
+ * tokens to the gateway's /auth/refresh would fail and hand a token to the wrong server.
+ */
 function refreshable(auth: StoredAuth | null): auth is StoredAuth & { refreshToken: string } {
-  return !!auth?.refreshToken && auth.provider !== "github";
+  return !!auth?.refreshToken && auth.provider !== "github" && !auth.issuer;
 }
 
 let inFlight: Promise<string | undefined> | null = null;

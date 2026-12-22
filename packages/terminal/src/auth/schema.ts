@@ -18,6 +18,10 @@ export const AuthConfigSchema = z.object({
   userId: z.string().optional(),
   email: z.string().email().optional(),
   sessionId: z.string().optional(),
+  /** Set when the session came from Substratum's OIDC issuer (Hydra): refresh goes there. */
+  issuer: z.string().url().optional(),
+  /** OAuth client the issuer knows this CLI as (needed to refresh). */
+  clientId: z.string().min(1).optional(),
 });
 
 export const DeviceCodeResponseSchema = z.object({

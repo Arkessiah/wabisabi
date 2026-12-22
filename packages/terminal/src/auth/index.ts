@@ -26,6 +26,7 @@ import {
 import { configManager } from "../config/index.js";
 import { AuthConfigSchema, type AuthConfig, type AuthProvider, type DeviceCodeResponse } from "./schema.js";
 import { decodeJwt, isExpired, needsRefresh } from "./token.js";
+import { OidcError, discover, oidcSettings, pollDeviceToken, refreshAtIssuer, startDeviceAuthorization } from "./oidc.js";
 
 // Re-export everything consumers need
 export { AuthConfigSchema, type AuthConfig, type AuthProvider, type DeviceCodeResponse } from "./schema.js";
@@ -263,8 +264,9 @@ export class AuthManager {
       this.save();
       return true;
     }
-    // OAuth device-code flow for substratum / github
-    return this.deviceCodeFlow(provider);
+    // Substratum: device flow at its OIDC issuer (Hydra, substratum D89). GitHub keeps its own.
+    if (provider === "substratum") return this.oidcDeviceFlow();
+    return this.deviceCodeFlow();
   }
 
   logout(): void {
@@ -373,6 +375,22 @@ export class AuthManager {
   private async refreshToken(): Promise<void> {
     if (!this.config?.refreshToken) return;
 
+    // Sessions from the OIDC issuer refresh there (form-encoded refresh grant), never at the gateway.
+    if (this.config.issuer) {
+      try {
+        const fresh = await refreshAtIssuer(this.config.issuer, this.config.clientId ?? "wabisabi-cli", this.config.refreshToken);
+        if (!fresh) return; // refused: the expired token makes the caller sign in again
+        this.config.accessToken = fresh.accessToken;
+        if (fresh.refreshToken) this.config.refreshToken = fresh.refreshToken;
+        const payload = decodeJwt(fresh.accessToken);
+        if (payload?.exp) this.config.expiresAt = payload.exp;
+        this.save();
+      } catch {
+        // Offline or issuer unreachable: keep the current token until it expires
+      }
+      return;
+    }
+
     // GitHub still speaks OAuth snake_case; the Substratum gateway uses
     // camelCase ({ refreshToken } in, { accessToken, refreshToken } out).
     const isGithub = this.config.provider === "github";
@@ -421,16 +439,53 @@ export class AuthManager {
     }
   }
 
-  private async deviceCodeFlow(provider: AuthProvider): Promise<boolean> {
-    const codeEndpoint =
-      provider === "github"
-        ? "https://github.com/login/device/code"
-        : `${this.getSubstratumUrl()}/auth/device/code`;
+  /**
+   * Device flow at Substratum's OIDC issuer (RFC 8628, form-encoded). The issuer comes from
+   * SUBSTRATUM_OIDC_ISSUER; the session remembers it so refreshes go back there.
+   */
+  private async oidcDeviceFlow(): Promise<boolean> {
+    const settings = oidcSettings();
+    if (!settings) {
+      console.error("  Set SUBSTRATUM_OIDC_ISSUER to the Substratum sign-in server to use --device.");
+      return false;
+    }
+    try {
+      const endpoints = await discover(settings.issuer);
+      const device = await startDeviceAuthorization(endpoints, settings);
 
-    const tokenEndpoint =
-      provider === "github"
-        ? "https://github.com/login/oauth/access_token"
-        : `${this.getSubstratumUrl()}/auth/device/token`;
+      console.log(`\n  Open:  ${device.verificationUriComplete ?? device.verificationUri}`);
+      console.log(`  Code:  ${device.userCode}`);
+      console.log("  Check that the browser shows this same code before you approve it.\n");
+
+      const tokens = await pollDeviceToken(endpoints, settings, device);
+      const access = decodeJwt(tokens.accessToken);
+      const id = tokens.idToken ? decodeJwt(tokens.idToken) : null;
+      const ext = (access?.ext ?? {}) as Record<string, unknown>;
+      const email = typeof id?.email === "string" ? id.email : typeof ext.email === "string" ? ext.email : undefined;
+
+      this.config = {
+        provider: "substratum",
+        issuer: endpoints.issuer,
+        clientId: settings.clientId,
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        expiresAt: access?.exp,
+        userId: typeof access?.sub === "string" ? access.sub : undefined,
+        email,
+      };
+      this.save();
+      return true;
+    } catch (err) {
+      console.error(`  ${err instanceof OidcError ? err.message : "Could not reach the sign-in server"}`);
+      return false;
+    }
+  }
+
+  /** GitHub's own device flow (JSON, GitHub endpoints). */
+  private async deviceCodeFlow(): Promise<boolean> {
+    const provider: AuthProvider = "github";
+    const codeEndpoint = "https://github.com/login/device/code";
+    const tokenEndpoint = "https://github.com/login/oauth/access_token";
 
     // Step 1: Request device code
     const codeRes = await fetch(codeEndpoint, {
