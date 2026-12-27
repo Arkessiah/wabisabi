@@ -130,11 +130,10 @@ test("el objetivo escribe en su copia, se revisa con goal diff y se trae con goa
   expect(p.git("status", "--porcelain")).toBe("");
   expect(existsSync(join(home, "colado"))).toBe(false);
 
-  const [diff, clear, discard] = await Promise.all([
-    run(CLI, "goal", "diff", "-s", "uno"),
-    run(CLI, "goal", "clear", "-s", "uno"),
-    run(CLI, "goal", "discard", "-s", "uno"),
-  ]);
+  // One at a time: each stages the worktree, and git refuses while its index is locked.
+  const diff = await run(CLI, "goal", "diff", "-s", "uno");
+  const clear = await run(CLI, "goal", "clear", "-s", "uno");
+  const discard = await run(CLI, "goal", "discard", "-s", "uno");
   expect(diff.out).toStartWith("diff --git");
   expect(diff.out).toContain("+dos");
   expect(clear.code).toBe(1);
