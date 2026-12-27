@@ -9,7 +9,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
-import { execSync } from "child_process";
+import { execFileSync, execSync } from "child_process";
 import type { ToolSpec } from "./llm-client";
 
 // ── Types ────────────────────────────────────────────────────────
@@ -74,10 +74,20 @@ const DANGEROUS_COMMAND = /\b(rm\s+-rf|dd\s+|mkfs|format|drop\s+|delete\s+from)\
 
 function validatePath(filePath: string, workspaceRoot: string): string {
   const resolved = path.resolve(workspaceRoot, filePath);
-  if (!resolved.startsWith(workspaceRoot)) {
+  // Not startsWith: "/repo-other" starts with "/repo" and is a different folder.
+  const rel = path.relative(workspaceRoot, resolved);
+  if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
     throw new Error(`Path outside workspace: ${filePath}`);
   }
   return resolved;
+}
+
+/**
+ * Run without a shell, and with "--" before the pattern: the model writes it,
+ * and rg has options that run programs (--pre).
+ */
+export function ripgrepArgs(pattern: string, searchPath: string, include?: string): string[] {
+  return ["-n", "--max-count=50", "--color=never", ...(include ? [`--glob=${include}`] : []), "--", pattern, searchPath];
 }
 
 function addLineNumbers(content: string, offset = 0): string {
@@ -184,11 +194,7 @@ export class ToolExecutor {
       : this.workspaceRoot;
 
     try {
-      const rgArgs = [args.pattern, searchPath, "-n", "--max-count=50", "--color=never"];
-      if (args.include) {
-        rgArgs.push("--glob", args.include);
-      }
-      const result = execSync(`rg ${rgArgs.map(a => `'${a}'`).join(" ")}`, {
+      const result = execFileSync("rg", ripgrepArgs(args.pattern, searchPath, args.include), {
         cwd: this.workspaceRoot,
         timeout: 10000,
         encoding: "utf-8",
