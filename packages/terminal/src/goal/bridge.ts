@@ -51,6 +51,8 @@ export interface BridgeOptions {
   autonomousTools?: "read-only" | "inherit";
   /** Tool-call iterations inside one unattended turn. */
   maxTurnIterations?: number;
+  /** Where goal worktrees live. Injectable for tests. */
+  worktreesDir?: string;
 }
 
 /** Distiller plus the label that goes into the draft, so trust is legible. */
@@ -160,14 +162,15 @@ export function createAgentBridge(options: BridgeOptions = {}) {
       if ((options.autonomousTools ?? "read-only") === "inherit" && session) {
         try {
           const { worktreeNames, worktreeChanges } = await import("./worktree.js");
-          const { dir } = worktreeNames(goal.sessionId);
+          const { dir } = worktreeNames(goal.id, options.worktreesDir);
           const { existsSync } = await import("fs");
           if (existsSync(dir)) {
             const ch = await worktreeChanges(dir);
             changes = { files: ch.files, diff: ch.diff };
           }
-        } catch {
+        } catch (error) {
           // Sin evidencia se audita como antes: peor, pero no peligroso.
+          log(`objetivo de ${goal.sessionId}: sin evidencia para el auditor (${String(error)})`);
         }
       }
 
@@ -246,6 +249,20 @@ export function createAgentBridge(options: BridgeOptions = {}) {
         import("../clients/api-client.js"),
       ]);
 
+      // A context of its own, not the shared one: that one keeps the first project
+      // it ever saw, and the daemon serves many. It also loads this project's
+      // config, which is where tool permissions come from, so it goes first.
+      const { ProjectContext } = await import("../context/index.js");
+      const context = new ProjectContext();
+      let hasContext = false;
+      try {
+        await context.initialize(session.projectRoot, { createFiles: false });
+        hasContext = true;
+      } catch (error) {
+        // A goal must still advance without project context.
+        log(`objetivo de ${goal.sessionId}: sin contexto de proyecto (${String(error)})`);
+      }
+
       const merged = configManager.getMerged();
       const client = new ApiClient({ ...merged, model: session.model });
 
@@ -256,33 +273,33 @@ export function createAgentBridge(options: BridgeOptions = {}) {
       // uncommitted work, with no clean way to tell them apart or undo one.
       let workRoot = session.projectRoot;
       if (policy === "inherit") {
-        const { ensureWorktree } = await import("./worktree.js");
-        const wt = await ensureWorktree(session.projectRoot, goal.sessionId);
+        const { ensureWorktree, runGit } = await import("./worktree.js");
+        const wt = await ensureWorktree(session.projectRoot, goal.id, options.worktreesDir);
         if (!wt.ok) {
           // Refusing is the point: without isolation there is no review and no
           // undo, so the goal stops instead of writing somewhere unsafe.
           throw new Error(`no se puede aislar el trabajo del objetivo: ${wt.error}`);
         }
-        workRoot = wt.path;
+        // The project may be a subfolder of the repo; the worktree is the whole repo.
+        const prefix = await runGit(["rev-parse", "--show-prefix"], session.projectRoot);
+        if (prefix.code !== 0) throw new Error(`no se puede situar el proyecto: ${prefix.stderr.trim()}`);
+        workRoot = join(wt.path, prefix.stdout.trim());
         if (wt.created) log(`worktree creado para ${goal.sessionId}: ${wt.path} (rama ${wt.branch})`);
       }
 
       // The interactive agent gets the whole project context; a headless turn
       // used to get one sentence, and it showed: the model chatted for turns
       // before touching a tool because nothing told it it had any.
-      const { projectContext } = await import("../context/index.js");
-      let projectPrompt = "";
-      try {
-        await projectContext.initialize(session.projectRoot);
-        projectPrompt = projectContext.getSystemPrompt();
-      } catch {
-        // A goal must still advance without project context.
-      }
+      const projectPrompt = hasContext ? context.getSystemPrompt(workRoot) : "";
 
       const systemPrompt = [
         "Eres un agente de codigo trabajando de forma AUTONOMA hacia un objetivo.",
         ...(workRoot !== session.projectRoot
-          ? [`Trabajas en una COPIA AISLADA del repositorio: ${workRoot}. Usa siempre esa ruta.`]
+          ? [
+              `Trabajas en una COPIA AISLADA del repositorio: ${workRoot}. Usa siempre esa ruta.`,
+              "Puedes editar ficheros, pero no ejecutar comandos ni tests, ni hacer commits:",
+              "una persona revisara tus cambios. No afirmes que algo funciona si no lo has podido probar.",
+            ]
           : []),
         "Nadie puede responderte: no hagas preguntas, no pidas confirmacion.",
         "TIENES herramientas. Usalas para comprobar los hechos en vez de suponerlos:",

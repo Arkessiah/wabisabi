@@ -21,6 +21,7 @@ import {
 
 let root: string;
 let repo: string;
+let worktrees: string;
 const sesiones: string[] = [];
 
 function git(cmd: string, cwd = repo): string {
@@ -37,6 +38,7 @@ function nuevaSesion(): string {
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "wt-"));
   repo = join(root, "repo");
+  worktrees = join(root, "worktrees");
   mkdirSync(repo);
   writeFileSync(join(repo, "a.txt"), "contenido original\n");
   git("init -q");
@@ -46,8 +48,8 @@ beforeEach(() => {
 
 afterEach(async () => {
   for (const id of sesiones.splice(0)) {
-    await removeWorktree(repo, id, { force: true }).catch(() => {});
-    rmSync(worktreeNames(id).dir, { recursive: true, force: true });
+    await removeWorktree(repo, id, { force: true, root: worktrees }).catch(() => {});
+    rmSync(worktreeNames(id, worktrees).dir, { recursive: true, force: true });
   }
   rmSync(root, { recursive: true, force: true });
 });
@@ -69,7 +71,7 @@ describe("sin git no hay aislamiento, asi que se rechaza", () => {
     const suelto = join(root, "suelto2");
     mkdirSync(suelto);
 
-    const res = await ensureWorktree(suelto, nuevaSesion());
+    const res = await ensureWorktree(suelto, nuevaSesion(), worktrees);
 
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error).toContain("repositorio git");
@@ -80,7 +82,7 @@ describe("sin git no hay aislamiento, asi que se rechaza", () => {
     mkdirSync(vacio);
     execSync("git init -q", { cwd: vacio });
 
-    const res = await ensureWorktree(vacio, nuevaSesion());
+    const res = await ensureWorktree(vacio, nuevaSesion(), worktrees);
     expect(res.ok).toBe(false);
   });
 });
@@ -88,19 +90,19 @@ describe("sin git no hay aislamiento, asi que se rechaza", () => {
 describe("el trabajo aterriza fuera del arbol del usuario", () => {
   test("crea un worktree en su propio directorio y rama", async () => {
     const id = nuevaSesion();
-    const res = await ensureWorktree(repo, id);
+    const res = await ensureWorktree(repo, id, worktrees);
 
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.created).toBe(true);
-    expect(res.path).toBe(worktreeNames(id).dir);
-    expect(res.branch).toBe(worktreeNames(id).branch);
+    expect(res.path).toBe(worktreeNames(id, worktrees).dir);
+    expect(res.branch).toBe(worktreeNames(id, worktrees).branch);
     expect(existsSync(join(res.path, "a.txt"))).toBe(true);
   });
 
   test("escribir en el worktree NO cambia el arbol original", async () => {
     const id = nuevaSesion();
-    const res = await ensureWorktree(repo, id);
+    const res = await ensureWorktree(repo, id, worktrees);
     if (!res.ok) throw new Error(res.error);
 
     writeFileSync(join(res.path, "a.txt"), "modificado por el agente\n");
@@ -117,7 +119,7 @@ describe("el trabajo aterriza fuera del arbol del usuario", () => {
     writeFileSync(join(repo, "wip.txt"), "trabajo a medias del usuario\n");
 
     const id = nuevaSesion();
-    const res = await ensureWorktree(repo, id);
+    const res = await ensureWorktree(repo, id, worktrees);
     if (!res.ok) throw new Error(res.error);
 
     expect(existsSync(join(res.path, "wip.txt"))).toBe(false);
@@ -126,12 +128,12 @@ describe("el trabajo aterriza fuera del arbol del usuario", () => {
 
   test("es idempotente: el segundo tick reutiliza el mismo worktree", async () => {
     const id = nuevaSesion();
-    const primero = await ensureWorktree(repo, id);
+    const primero = await ensureWorktree(repo, id, worktrees);
     if (!primero.ok) throw new Error(primero.error);
 
     writeFileSync(join(primero.path, "progreso.txt"), "turno 1\n");
 
-    const segundo = await ensureWorktree(repo, id);
+    const segundo = await ensureWorktree(repo, id, worktrees);
     expect(segundo.ok).toBe(true);
     if (!segundo.ok) return;
 
@@ -145,7 +147,7 @@ describe("el trabajo aterriza fuera del arbol del usuario", () => {
 describe("revision del resultado", () => {
   test("lista los ficheros tocados y produce un diff", async () => {
     const id = nuevaSesion();
-    const res = await ensureWorktree(repo, id);
+    const res = await ensureWorktree(repo, id, worktrees);
     if (!res.ok) throw new Error(res.error);
 
     writeFileSync(join(res.path, "a.txt"), "cambiado\n");
@@ -160,7 +162,7 @@ describe("revision del resultado", () => {
   test("un fichero NUEVO tambien cuenta como trabajo", async () => {
     // Un diff que ocultara los untracked infra-reportaria el cambio.
     const id = nuevaSesion();
-    const res = await ensureWorktree(repo, id);
+    const res = await ensureWorktree(repo, id, worktrees);
     if (!res.ok) throw new Error(res.error);
 
     writeFileSync(join(res.path, "creado.txt"), "nuevo\n");
@@ -175,7 +177,7 @@ describe("revision del resultado", () => {
 
   test("un objetivo que no escribio nada sale limpio", async () => {
     const id = nuevaSesion();
-    const res = await ensureWorktree(repo, id);
+    const res = await ensureWorktree(repo, id, worktrees);
     if (!res.ok) throw new Error(res.error);
 
     const ch = await worktreeChanges(res.path);
@@ -185,7 +187,7 @@ describe("revision del resultado", () => {
 
   test("el diff se trunca en lugar de devolver algo enorme", async () => {
     const id = nuevaSesion();
-    const res = await ensureWorktree(repo, id);
+    const res = await ensureWorktree(repo, id, worktrees);
     if (!res.ok) throw new Error(res.error);
 
     writeFileSync(join(res.path, "grande.txt"), "linea\n".repeat(5000));
@@ -199,26 +201,26 @@ describe("revision del resultado", () => {
 describe("limpieza", () => {
   test("removeWorktree lo borra", async () => {
     const id = nuevaSesion();
-    const res = await ensureWorktree(repo, id);
+    const res = await ensureWorktree(repo, id, worktrees);
     if (!res.ok) throw new Error(res.error);
 
-    expect((await removeWorktree(repo, id, { force: true })).ok).toBe(true);
+    expect((await removeWorktree(repo, id, { force: true, root: worktrees })).ok).toBe(true);
     expect(existsSync(res.path)).toBe(false);
   });
 
   test("borrar algo que no existe no es un error", async () => {
-    expect((await removeWorktree(repo, "no-existe-jamas")).ok).toBe(true);
+    expect((await removeWorktree(repo, "no-existe-jamas", { root: worktrees })).ok).toBe(true);
   });
 
   test("sin force, un worktree con cambios NO se borra a la ligera", async () => {
     const id = nuevaSesion();
-    const res = await ensureWorktree(repo, id);
+    const res = await ensureWorktree(repo, id, worktrees);
     if (!res.ok) throw new Error(res.error);
 
     writeFileSync(join(res.path, "a.txt"), "trabajo sin revisar\n");
 
     // Borrar el trabajo de un objetivo tiene que ser deliberado.
-    const sinForce = await removeWorktree(repo, id);
+    const sinForce = await removeWorktree(repo, id, { root: worktrees });
     expect(sinForce.ok).toBe(false);
     expect(existsSync(res.path)).toBe(true);
   });

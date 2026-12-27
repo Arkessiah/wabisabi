@@ -56,10 +56,14 @@ export function worktreeRoot(): string {
   return join(homedir(), ".wabisabi", "worktrees");
 }
 
-/** Branch and directory names derived from the session, so they are stable. */
-export function worktreeNames(sessionId: string): { dir: string; branch: string } {
-  const safe = sessionId.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 64);
-  return { dir: join(worktreeRoot(), safe), branch: `wabisabi/goal-${safe}` };
+/**
+ * Branch and directory names derived from the goal, so they are stable across
+ * ticks. Keyed by goal and not by session: a second goal in the same session
+ * must not start on top of what the first one left.
+ */
+export function worktreeNames(goalId: string, root = worktreeRoot()): { dir: string; branch: string } {
+  const safe = goalId.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 64);
+  return { dir: join(root, safe), branch: `wabisabi/goal-${safe}` };
 }
 
 export async function isGitRepo(cwd: string): Promise<boolean> {
@@ -111,7 +115,11 @@ export type EnsureResult =
  * the goal — which is the point (it cannot damage what it cannot see), but it is
  * surprising enough that callers should say so.
  */
-export async function ensureWorktree(projectRoot: string, sessionId: string): Promise<EnsureResult> {
+export async function ensureWorktree(
+  projectRoot: string,
+  goalId: string,
+  root = worktreeRoot(),
+): Promise<EnsureResult> {
   if (!(await isGitRepo(projectRoot))) {
     return {
       ok: false,
@@ -127,14 +135,17 @@ export async function ensureWorktree(projectRoot: string, sessionId: string): Pr
   }
   const baseCommit = head.stdout.trim();
 
-  const { dir, branch } = worktreeNames(sessionId);
+  const { dir, branch } = worktreeNames(goalId, root);
 
   // Already there and still registered: reuse it, so a goal keeps its progress
   // across ticks and across daemon restarts.
   if (existsSync(dir)) {
     const list = await runGit(["worktree", "list", "--porcelain"], projectRoot);
     if (porcelainListsPath(list.stdout, dir)) {
-      return { ok: true, path: dir, branch, created: false, baseCommit };
+      // Its own HEAD, not the project's: the user may have committed since.
+      const own = await runGit(["rev-parse", "HEAD"], dir);
+      if (own.code !== 0) return { ok: false, error: `no se puede leer ${dir}: ${own.stderr.trim()}` };
+      return { ok: true, path: dir, branch, created: false, baseCommit: own.stdout.trim() };
     }
     // Directory left behind without a registration: git refuses to reuse it.
     return {
@@ -145,7 +156,7 @@ export async function ensureWorktree(projectRoot: string, sessionId: string): Pr
 
   const add = await runGit(["worktree", "add", "-b", branch, dir, baseCommit], projectRoot);
   if (add.code !== 0) {
-    // A leftover branch from a previous goal on the same session is the common case.
+    // The branch survives when its directory was deleted by hand.
     const retry = await runGit(["worktree", "add", dir, branch], projectRoot);
     if (retry.code !== 0) {
       return { ok: false, error: `no se pudo crear el worktree: ${add.stderr.trim() || add.stdout.trim()}` };
@@ -171,9 +182,13 @@ export interface WorktreeChanges {
  * of what a review needs. `add -N` (intent-to-add) registers the new paths so
  * they appear in the diff; it touches the worktree's index but stages no
  * content, and the worktree is disposable anyway.
+ *
+ * Throws when git fails: "no changes" is a verdict the auditor acts on, so it
+ * must never be the shape of an error.
  */
 export async function worktreeChanges(path: string, maxDiffChars = 20_000): Promise<WorktreeChanges> {
   const status = await runGit(["status", "--porcelain", "-uall"], path);
+  if (status.code !== 0) throw new Error(`git status: ${status.stderr.trim()}`);
   const files = status.stdout
     .split("\n")
     .map((l) => l.trim())
@@ -181,6 +196,7 @@ export async function worktreeChanges(path: string, maxDiffChars = 20_000): Prom
 
   await runGit(["add", "-N", "-A"], path);
   const diff = await runGit(["diff", "HEAD"], path);
+  if (diff.code !== 0) throw new Error(`git diff: ${diff.stderr.trim()}`);
   const text = diff.stdout;
 
   return {
@@ -197,10 +213,10 @@ export async function worktreeChanges(path: string, maxDiffChars = 20_000): Prom
  */
 export async function removeWorktree(
   projectRoot: string,
-  sessionId: string,
-  options: { force?: boolean } = {},
+  goalId: string,
+  options: { force?: boolean; root?: string } = {},
 ): Promise<{ ok: boolean; error?: string }> {
-  const { dir, branch } = worktreeNames(sessionId);
+  const { dir, branch } = worktreeNames(goalId, options.root);
   if (!existsSync(dir)) return { ok: true };
 
   const args = ["worktree", "remove", dir];

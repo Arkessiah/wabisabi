@@ -53,7 +53,11 @@ export class ProjectContext {
     return resolve(startDir || process.cwd());
   }
 
-  async initialize(startDir?: string): Promise<void> {
+  /**
+   * `createFiles: false` only reads: for callers that must leave the user's
+   * working tree untouched, like an unattended goal.
+   */
+  async initialize(startDir?: string, options: { createFiles?: boolean } = {}): Promise<void> {
     if (this.initialized) return;
 
     // 1. Find project root
@@ -79,6 +83,10 @@ export class ProjectContext {
 
     // 5. Create MD files if they don't exist. AGENTS.md and PLAN.md describe the
     // stack, so they wait for a session where it is detected; TODO.md does not.
+    if (options.createFiles === false) {
+      this.initialized = true;
+      return;
+    }
     try {
       if (this.stack && !this.agentsMd.exists()) {
         this.agentsMd.write(this.stack);
@@ -96,7 +104,8 @@ export class ProjectContext {
     this.initialized = true;
   }
 
-  getSystemPrompt(): string {
+  /** `root` is the folder the model is told to work in, when it isn't the project's own. */
+  getSystemPrompt(root: string | null = this.projectRoot): string {
     const parts: string[] = [];
 
     if (this.stack) {
@@ -105,7 +114,7 @@ export class ProjectContext {
         `Tech: ${this.stack.language.join(", ")}${this.stack.framework.length > 0 ? " / " + this.stack.framework.join(", ") : ""}`,
       );
       parts.push(`Package Manager: ${this.stack.packageManager}`);
-      parts.push(`Root: ${this.projectRoot}`);
+      parts.push(`Root: ${root}`);
     }
 
     if (this.agentsMd?.exists()) {
