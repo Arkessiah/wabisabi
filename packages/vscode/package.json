@@ -45,6 +45,15 @@
         "title": "WabiSabi: Switch Model"
       },
       {
+        "command": "wabisabi.selectModel",
+        "title": "WabiSabi: Use Model"
+      },
+      {
+        "command": "wabisabi.refreshModels",
+        "title": "WabiSabi: Refresh Models",
+        "icon": "$(refresh)"
+      },
+      {
         "command": "wabisabi.switchStrategy",
         "title": "WabiSabi: Switch Strategy"
       },
@@ -94,6 +103,10 @@
           "name": "Agents"
         },
         {
+          "id": "wabisabi.models",
+          "name": "Models"
+        },
+        {
           "id": "wabisabi.tasks",
           "name": "Tasks"
         }
@@ -120,6 +133,19 @@
           "command": "wabisabi.review",
           "group": "wabisabi@4",
           "when": "editorHasSelection"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "wabisabi.refreshModels",
+          "group": "navigation",
+          "when": "view == wabisabi.models"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "wabisabi.selectModel",
+          "when": "false"
         }
       ]
     },

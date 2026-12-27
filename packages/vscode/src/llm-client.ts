@@ -144,18 +144,19 @@ export class LLMClient {
     });
   }
 
-  /** Model ids the provider serves (GET /v1/models); empty when it cannot say. */
+  /** Model ids the provider serves (GET /v1/models). Throws when it cannot say. */
+  async fetchModels(timeoutMs = 5000): Promise<string[]> {
+    const res = await this.authedFetch(`${this.baseUrl}/v1/models`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) throw new Error(`${this.baseUrl}/v1/models answered HTTP ${res.status}`);
+    const data = (await res.json()) as { data?: Array<{ id?: unknown }> };
+    return (data.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === "string");
+  }
+
+  /** fetchModels, but empty when the provider cannot say. */
   async listModels(timeoutMs = 5000): Promise<string[]> {
-    try {
-      const res = await this.authedFetch(`${this.baseUrl}/v1/models`, {
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (!res.ok) return [];
-      const data = (await res.json()) as { data?: Array<{ id?: unknown }> };
-      return (data.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === "string");
-    } catch {
-      return [];
-    }
+    return this.fetchModels(timeoutMs).catch(() => []);
   }
 
   /**

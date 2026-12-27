@@ -9,5 +9,17 @@ export const vscodeMock = {
   window: {} as Record<string, any>,
   commands: {} as Record<string, any>,
   workspace: {} as Record<string, any>,
+  TreeItem: class {
+    constructor(public label: string, public collapsibleState?: number) {}
+  },
+  TreeItemCollapsibleState: { None: 0 },
+  ThemeIcon: class {
+    constructor(public id: string) {}
+  },
+  EventEmitter: class {
+    event = () => ({ dispose() {} });
+    fire() {}
+    dispose() {}
+  },
 };
 mock.module("vscode", () => vscodeMock);

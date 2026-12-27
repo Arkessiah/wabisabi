@@ -13,25 +13,10 @@ import { StatusBarManager } from "./status-bar";
 import { InlineCompletionProvider } from "./inline-completion";
 import { WabiSabiConfig } from "./config";
 import { checkFirstRun } from "./onboarding";
+import { ModelsProvider, currentModel, listProviderModels, setCurrentModel } from "./models-provider";
 import { ProviderManager, type ProviderType } from "./provider-manager";
 import { LLMClient } from "./llm-client";
 import { askOracle, oracleMarkdown, OracleError } from "./oracle";
-
-async function listProviderModels(config: WabiSabiConfig): Promise<{ models: string[]; type?: ProviderType }> {
-  try {
-    const provider = await new ProviderManager(config).resolve();
-    const client = new LLMClient({
-      baseUrl: provider.baseUrl,
-      model: config.model,
-      apiKey: provider.apiKey,
-      bearerToken: provider.bearerToken,
-      tokenProvider: provider.tokenProvider,
-    });
-    return { models: await client.listModels(), type: provider.type };
-  } catch {
-    return { models: [] };
-  }
-}
 
 let statusBar: StatusBarManager;
 
@@ -51,6 +36,23 @@ export async function activate(context: vscode.ExtensionContext) {
   const agentsProvider = new AgentsProvider(config);
   context.subscriptions.push(
     vscode.window.registerTreeDataProvider("wabisabi.agents", agentsProvider)
+  );
+
+  // Models tree
+  const modelsProvider = new ModelsProvider(config);
+  context.subscriptions.push(
+    vscode.window.registerTreeDataProvider("wabisabi.models", modelsProvider),
+    modelsProvider,
+    // Also covers edits made in Settings. A new server or strategy means a new list.
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (!e.affectsConfiguration("wabisabi")) return;
+      const newSource = ["providerStrategy", "substratumUrl", "ollamaUrl"].some((k) =>
+        e.affectsConfiguration(`wabisabi.${k}`),
+      );
+      if (newSource) modelsProvider.refresh();
+      else modelsProvider.redraw();
+      statusBar.update();
+    }),
   );
 
   // Tasks tree
@@ -154,9 +156,7 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("wabisabi.switchModel", async () => {
       // Offer what the provider actually serves; type a name only when it cannot say.
       const { models, type } = await listProviderModels(config);
-      // On Ollama with a local model set, that setting is the one in use.
-      const local = type === "ollama" && !!config.localModel;
-      const current = local ? config.localModel : config.model;
+      const current = currentModel(config, type);
       const model = models.length
         ? (await vscode.window.showQuickPick(
             models.map((id) => ({ label: id, description: id === current ? "current" : undefined })),
@@ -167,11 +167,16 @@ export async function activate(context: vscode.ExtensionContext) {
             value: current,
           });
       if (model) {
-        if (local) config.setLocalModel(model);
-        else config.setModel(model);
+        setCurrentModel(config, model, type);
         statusBar.update();
       }
     }),
+
+    // Models view: a click on a model, and the refresh button.
+    vscode.commands.registerCommand("wabisabi.selectModel", (model?: string, type?: ProviderType) => {
+      if (model) setCurrentModel(config, model, type);
+    }),
+    vscode.commands.registerCommand("wabisabi.refreshModels", () => modelsProvider.refresh()),
 
     vscode.commands.registerCommand("wabisabi.switchStrategy", async () => {
       const strategies = [
@@ -195,6 +200,7 @@ export async function activate(context: vscode.ExtensionContext) {
       const { runOnboardingVSCode } = await import("./onboarding");
       await runOnboardingVSCode(config);
       agentsProvider.refresh();
+      modelsProvider.refresh();
       statusBar.update();
     }),
 

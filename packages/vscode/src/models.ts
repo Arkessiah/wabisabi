@@ -6,7 +6,7 @@
  */
 
 /** Ollama lists "llama3.2" as "llama3.2:latest"; both name the same model. */
-function sameModel(a: string, b: string): boolean {
+export function sameModel(a: string, b: string): boolean {
   const strip = (m: string) => m.replace(/:latest$/, "");
   return strip(a) === strip(b);
 }

@@ -375,7 +375,11 @@ export class ChatService {
       // Verify existing client is still reachable
       const healthy = await this.client.checkHealth(3000);
       if (healthy) {
-        // The model setting may have changed since the last message.
+        // The model setting may have changed since the last message, to one
+        // the server got after we connected: ask again before calling it missing.
+        if (!this.asksForAuto() && pickModel(this.wantedModel(), this.availableModels).substituted) {
+          this.availableModels = await this.client.fetchModels().catch(() => this.availableModels);
+        }
         this.applyModel(this.client);
         return this.client;
       }
@@ -425,18 +429,26 @@ export class ChatService {
     return this.client;
   }
 
+  private wantedModel(): string {
+    return (this.providerType === "ollama" && this.config.localModel) || this.config.model;
+  }
+
+  /** "auto" asks Substratum to choose per request; it is not in /v1/models. */
+  private asksForAuto(): boolean {
+    return this.providerType === "substratum" && this.config.model === SUBSTRATUM_AUTO_MODEL;
+  }
+
   /**
    * Ask for the configured model when the provider has it. Otherwise, on a
    * local Ollama (free, nothing leaves the machine) use one it has and say so;
    * on Substratum stop and ask, since the list can include paid cloud models.
    */
   private applyModel(client: LLMClient): void {
-    // "auto" asks Substratum to choose per request; it is not in /v1/models.
-    if (this.providerType === "substratum" && this.config.model === SUBSTRATUM_AUTO_MODEL) {
+    if (this.asksForAuto()) {
       client.setModel(SUBSTRATUM_AUTO_MODEL);
       return;
     }
-    const wanted = (this.providerType === "ollama" && this.config.localModel) || this.config.model;
+    const wanted = this.wantedModel();
     const { model, substituted } = pickModel(wanted, this.availableModels);
     if (substituted && this.providerType === "substratum") {
       throw new Error(

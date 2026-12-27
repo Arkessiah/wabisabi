@@ -83,7 +83,7 @@ wabisabi --help                  # Full command list
 |---|---|
 | `WabiSabi: Open Chat` | Focus the chat webview. |
 | `WabiSabi: Switch Agent` | BUILD / PLAN / SEARCH. |
-| `WabiSabi: Switch Model` | Pick the default model. |
+| `WabiSabi: Switch Model` | Pick the default model. The **Models** view in the sidebar does the same in one click. |
 | `WabiSabi: Switch Strategy` | local / cluster / cloud / hybrid-*. |
 | `WabiSabi: Run Onboarding` | Re-run the setup wizard. |
 | `WabiSabi: Explain Selection` | Send the highlighted code to chat with an explain prompt. |

@@ -86,6 +86,21 @@ describe("ChatService model choice", () => {
     assert.equal(c.modelName, "auto");
   });
 
+  it("asks for the list again when the picked model is newer than the connection", async () => {
+    const { s } = service("new:4b", "substratum", ["old:1b"]);
+    const served = ["old:1b", "new:4b"];
+    s.client = {
+      ...client("old:1b"),
+      setModel(m: string) { this.modelName = m; },
+      checkHealth: async () => true,
+      fetchModels: async () => served,
+    };
+    assert.equal((await s.ensureClient()).modelName, "new:4b");
+    // Still missing after asking: the usual error, not a silent stand-in.
+    s.config.model = "missing";
+    await assert.rejects(s.ensureClient(), /"missing" is not available on this server/);
+  });
+
   it("uses a served model on a local Ollama and says so", () => {
     const { s, statuses } = service("llama3.2", "ollama", ["qwen2.5:7b"]);
     const c = client("llama3.2");
