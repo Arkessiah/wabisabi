@@ -60,7 +60,11 @@ import { homedir } from "os";
 import chalk from "chalk";
 import type { TerminalIO } from "../tui/types.js";
 import { LegacyTerminalIO } from "../tui/legacy-io.js";
-import { agentSwitcher } from "../services/agent-switcher.js";
+import { agentSwitcher, type AgentType } from "../services/agent-switcher.js";
+import { BUILD_AGENT } from "./build/definition.js";
+import type { AgentDefinition } from "./definition.js";
+import { PLAN_AGENT } from "./plan/definition.js";
+import { SEARCH_AGENT } from "./search/definition.js";
 import { agentCallProblem, isReadOnlyAgent, MUTATING_TOOLS } from "./tool-gate.js";
 import { cortexEngine } from "../cortex/index.js";
 import {
@@ -79,7 +83,11 @@ const MAX_TOOL_ITERATIONS = 25; // Safety limit for tool-calling loop
 
 // ── Base Agent ──────────────────────────────────────────────────
 
+const DEFINITIONS: Record<AgentType, AgentDefinition> = { build: BUILD_AGENT, plan: PLAN_AGENT, search: SEARCH_AGENT };
+
 export abstract class BaseAgent {
+  /** The agent this session is being right now. Tab changes it: see `followSelectedAgent`. */
+  private definition: AgentDefinition;
   protected client: ApiClient;
   protected opts: CLIOptions;
   protected conversationHistory: ChatMessage[] = [];
@@ -90,7 +98,8 @@ export abstract class BaseAgent {
   private lastPromptTokens = 0; // Last known prompt_tokens from API
   private lastServedModel: string | undefined;
 
-  constructor(opts: CLIOptions, io?: TerminalIO) {
+  constructor(definition: AgentDefinition, opts: CLIOptions, io?: TerminalIO) {
+    this.definition = definition;
     this.opts = opts;
     this.client = new ApiClient(opts);
     this.io = io || new LegacyTerminalIO();
@@ -173,9 +182,18 @@ export abstract class BaseAgent {
   /** Last auto-loaded skill block, to avoid re-injecting it every turn. */
   private lastAutoLoadedSkill = "";
 
-  abstract getSystemPrompt(): string;
-  abstract getAvailableToolIds(): string[];
-  abstract getHeader(): string;
+  /**
+   * Become the agent chosen with Tab or the palette, keeping the conversation.
+   * Called between messages, so one turn is never half BUILD and half PLAN.
+   */
+  private followSelectedAgent(): void {
+    const selected = DEFINITIONS[agentSwitcher.get()];
+    if (selected === this.definition) return;
+    this.definition = selected;
+    this.toolSpecs = toolRegistry.toToolSpecs(selected.toolIds);
+    this.rebuildSystemMessage();
+    this.io.writeOutput(chalk.dim(`  ${agentSwitcher.getInfo().label}: ${selected.toolIds.join(", ")}`));
+  }
 
   /** Get the TerminalIO instance */
   getIO(): TerminalIO { return this.io; }
@@ -208,7 +226,7 @@ export abstract class BaseAgent {
     })();
     this.conversationHistory[0] = {
       role: "system",
-      content: `${this.getSystemPrompt()}${profilePrompt}${soulContext}${ramContext}${programContext}\n\n${contextPrompt}`,
+      content: `${this.definition.systemPrompt}${profilePrompt}${soulContext}${ramContext}${programContext}\n\n${contextPrompt}`,
     };
   }
 
@@ -325,7 +343,7 @@ export abstract class BaseAgent {
             `  Context:  ${ctxColor(`${ctxUsed}/${ctxLimit} (${ctxPct}%)`)}\n` +
             `  Soul:     ${soulManager.getSoul().preferences.language}/${soulManager.getSoul().preferences.technicalLevel}/${soulManager.getSoul().preferences.responseTone}\n` +
             `  RAM:      ${ramManager.getPins().length} pins, ${ramManager.getActiveFiles().length} files, device=${dp.type}\n` +
-            `  Tools:    ${this.getAvailableToolIds().join(", ")}\n` +
+            `  Tools:    ${this.definition.toolIds.join(", ")}\n` +
             `  Project:  ${projectContext.getProjectRoot()}\n`,
         );
         return true;
@@ -333,7 +351,7 @@ export abstract class BaseAgent {
 
       case "tools": {
         let output = chalk.bold("\n  Available Tools\n");
-        for (const id of this.getAvailableToolIds()) {
+        for (const id of this.definition.toolIds) {
           const tool = toolRegistry.get(id);
           if (tool) {
             output += `  ${chalk.cyan(id.padEnd(10))} ${chalk.dim(tool.description.slice(0, 60))}\n`;
@@ -928,6 +946,10 @@ export abstract class BaseAgent {
       }
 
       case "autofix": {
+        if (isReadOnlyAgent(this.definition.toolIds)) {
+          this.io.writeOutput(chalk.yellow("  /autofix edits and commits: switch to BUILD first."));
+          return true;
+        }
         const maxStr = parts[1];
         const max = maxStr ? parseInt(maxStr) : 5;
         const cwd = projectContext.getProjectRoot() || process.cwd();
@@ -1154,10 +1176,9 @@ export abstract class BaseAgent {
       })
       .join(" ");
 
-    // Tab changes the label but not this object, so git also follows what the user sees.
-    const toolIds = this.getAvailableToolIds();
-    const readOnly = isReadOnlyAgent(toolIds) || agentSwitcher.get() !== "build";
-    const problem = agentCallProblem(toolIds, call.function.name, args, readOnly);
+    // Tab in the middle of a turn takes tools away at once, and gives none until the next message.
+    const selected = DEFINITIONS[agentSwitcher.get()].toolIds;
+    const problem = agentCallProblem(this.definition.toolIds.filter((id) => selected.includes(id)), call.function.name, args);
     if (problem) {
       this.io.writeOutput(`  ${chalk.red("✗")} ${chalk.bold(call.function.name)} ${chalk.dim(problem)}`);
       return { args, output: `Tool call denied: ${problem}`, title: "Denied" };
@@ -1405,10 +1426,13 @@ export abstract class BaseAgent {
       await runOnboarding();
     }
 
+    // A resumed session starts as the agent it was created with.
+    agentSwitcher.set(this.definition.type);
+
     // Initialize I/O
     await this.io.init();
 
-    this.io.writeOutput(this.getHeader());
+    this.io.writeOutput(this.definition.header);
 
     // Detect provider
     const providerSpinner = this.io.showSpinner("Detecting providers...");
@@ -1479,7 +1503,7 @@ export abstract class BaseAgent {
     const ramContext = ramManager.buildRamContext("moderate");
     const systemMessage: ChatMessage = {
       role: "system",
-      content: `${this.getSystemPrompt()}${profilePrompt}${soulContext}${ramContext}\n\n${contextPrompt}`,
+      content: `${this.definition.systemPrompt}${profilePrompt}${soulContext}${ramContext}\n\n${contextPrompt}`,
     };
 
     // Show active profile if any
@@ -1488,7 +1512,7 @@ export abstract class BaseAgent {
       this.io.writeOutput(chalk.cyan(`  Profile: ${activeProfileSummary}`));
     }
 
-    this.toolSpecs = toolRegistry.toToolSpecs(this.getAvailableToolIds());
+    this.toolSpecs = toolRegistry.toToolSpecs(this.definition.toolIds);
 
     // Update header with initial state
     const sessionId = sessionManager.getCurrent()?.id || "";
@@ -1545,6 +1569,7 @@ export abstract class BaseAgent {
 
         if (!trimmed) continue;
         if (trimmed === "exit" || trimmed === "quit") break;
+        this.followSelectedAgent();
 
         // Handle slash commands
         if (trimmed.startsWith("/")) {

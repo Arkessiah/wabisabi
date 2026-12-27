@@ -21,10 +21,11 @@ export function agentCallProblem(
   toolIds: string[],
   name: string,
   args: Record<string, unknown>,
-  readOnly = isReadOnlyAgent(toolIds),
 ): string | null {
-  if (!toolIds.includes(name)) return `la herramienta "${name}" no esta disponible en este agente; tienes: ${toolIds.join(", ")}`;
-  if (name !== "git" || !readOnly) return null;
-  const problem = readOnlyGitProblem(args);
-  return problem ? `${problem}. Este agente es de solo lectura: si hace falta, pide al usuario que pase a BUILD` : null;
+  const readOnly = isReadOnlyAgent(toolIds);
+  let problem: string | null = null;
+  if (!toolIds.includes(name)) problem = `la herramienta "${name}" no esta disponible en este agente; tienes: ${toolIds.join(", ")}`;
+  else if (name === "git" && readOnly) problem = readOnlyGitProblem(args);
+  if (!problem || !readOnly) return problem;
+  return `${problem}. Este agente es de solo lectura: si hace falta, pide al usuario que pase a BUILD`;
 }

@@ -125,8 +125,9 @@ permitido): `status`, `diff`, `log`, `show` y listar ramas y remotos.
 modelo puede nombrar una que no se le ofreció. La lista de cada agente la hace cumplir
 `agents/tool-gate.ts`, en el chat y en `collab`. `batch` y `stream` no pasan por ahí.
 
-Tab cambia la etiqueta del agente pero no sus tools ni su prompt. El límite de `git` sí sigue a la
-etiqueta: en PLAN o SEARCH solo consulta, aunque la sesión empezara en BUILD.
+Cambiar de agente con Tab o con la paleta cambia también sus tools y su prompt, y conserva la
+conversación (`followSelectedAgent`, en `agents/base-agent.ts`). Se aplica con el siguiente mensaje;
+a mitad de un turno, el cambio solo puede **quitar** tools. `/autofix` pide estar en BUILD.
 
 ## Truncado
 
