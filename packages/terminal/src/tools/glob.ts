@@ -13,6 +13,21 @@ import { defineTool, validatePathWithinProject } from "./index.js";
 
 const MAX_RESULTS = 100;
 
+/**
+ * Whether a pattern can leave the project: a leading path that points outside,
+ * or a ".." after the first wildcard. Checked before scanning, because walking
+ * the parent folders is slow even if nothing gets listed.
+ */
+function patternEscapes(rawPattern: string, searchPath: string, projectRoot: string): boolean {
+  // On Windows a backslash separates folders; elsewhere it escapes a character.
+  const pattern = process.platform === "win32" ? rawPattern.replace(/\\/g, "/") : rawPattern;
+  const wildcard = pattern.search(/[*?[\]{}!\\]/);
+  const literal = wildcard === -1 ? pattern : pattern.slice(0, wildcard);
+  const base = literal.slice(0, literal.lastIndexOf("/") + 1);
+  if (!validatePathWithinProject(resolve(searchPath, base), projectRoot).valid) return true;
+  return pattern.slice(base.length).split(/[/{},]/).includes("..");
+}
+
 interface FileEntry {
   path: string;
   mtime: number;
@@ -47,6 +62,14 @@ export const globTool = defineTool("glob", {
       };
     }
 
+    if (patternEscapes(args.pattern, searchPath, ctx.projectRoot)) {
+      return {
+        title: "Access denied",
+        output: `⛔ Access denied: pattern "${args.pattern}" points outside project root (${ctx.projectRoot})`,
+        metadata: { error: true, blocked: true, pattern: args.pattern },
+      };
+    }
+
     // Security: Use Bun.Glob (implemented in Zig) to prevent ReDoS vulnerabilities
     // Manual regex conversion is vulnerable to catastrophic backtracking
     const glob = new Glob(args.pattern);
@@ -58,6 +81,7 @@ export const globTool = defineTool("glob", {
         if (results.length >= MAX_RESULTS) break;
 
         const fullPath = resolve(searchPath, file);
+        if (!validatePathWithinProject(fullPath, ctx.projectRoot).valid) continue;
 
         try {
           const stat = statSync(fullPath);
