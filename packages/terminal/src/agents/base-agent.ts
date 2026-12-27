@@ -145,6 +145,33 @@ export abstract class BaseAgent {
     return runToolCallsInOrder(calls, (c) => this.executeToolCall(c));
   }
 
+  /** One `/autofix` attempt: hands the test failure to the model and runs the tools it asks for. */
+  private async runAutofixTurn(testOutput: string, attempt: number, max: number): Promise<string> {
+    this.conversationHistory.push({
+      role: "user",
+      content: `Tests are failing (attempt ${attempt}/${max}). Fix the code.\n\nTest output:\n\`\`\`\n${testOutput.slice(-1000)}\n\`\`\`\n\nAnalyze the error, identify the root cause, and fix it. Only modify what's necessary.`,
+    });
+    let result = await this.streamResponse();
+
+    for (let i = 0; result.tool_calls.length > 0 && i < 10; i++) {
+      // The API rejects tool results that don't follow the message that asked for them.
+      this.conversationHistory.push({
+        role: "assistant",
+        content: result.content || null,
+        tool_calls: result.tool_calls,
+      });
+      for (const { call, result: toolResult } of await this.executeToolCalls(result.tool_calls)) {
+        this.conversationHistory.push({ role: "tool", content: toolResult.output, tool_call_id: call.id });
+      }
+      result = await this.streamResponse();
+    }
+
+    if (result.content) {
+      this.conversationHistory.push({ role: "assistant", content: result.content });
+    }
+    return result.content?.slice(0, 100) || `fix attempt ${attempt}`;
+  }
+
   /** Last auto-loaded skill block, to avoid re-injecting it every turn. */
   private lastAutoLoadedSkill = "";
 
@@ -873,37 +900,7 @@ export abstract class BaseAgent {
 
         const result = await runAutofixLoop(
           config,
-          async (testOutput: string, attempt: number) => {
-            // Feed the test failure to the LLM and let it fix
-            const fixPrompt = `Tests are failing (attempt ${attempt}/${max}). Fix the code.\n\nTest output:\n\`\`\`\n${testOutput.slice(-1000)}\n\`\`\`\n\nAnalyze the error, identify the root cause, and fix it. Only modify what's necessary.`;
-            this.conversationHistory.push({ role: "user", content: fixPrompt });
-            const streamResult = await this.streamResponse();
-
-            // Execute any tool calls from the fix
-            let currentResult = streamResult;
-            let iterations = 0;
-            while (currentResult.tool_calls.length > 0 && iterations < 10) {
-              for (const call of currentResult.tool_calls) {
-                const toolResult = await this.executeToolCall(call);
-                this.conversationHistory.push({
-                  role: "tool",
-                  content: toolResult,
-                  tool_call_id: call.id,
-                });
-              }
-              currentResult = await this.streamResponse();
-              iterations++;
-            }
-
-            if (currentResult.content) {
-              this.conversationHistory.push({
-                role: "assistant",
-                content: currentResult.content,
-              });
-            }
-
-            return currentResult.content?.slice(0, 100) || `fix attempt ${attempt}`;
-          },
+          (testOutput, attempt) => this.runAutofixTurn(testOutput, attempt, max),
           (msg) => this.io.writeOutput(msg),
         );
 
