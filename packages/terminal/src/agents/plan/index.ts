@@ -28,7 +28,7 @@ export class PlanAgent extends BaseAgent {
 - **grep**: Search file contents with regex patterns
 - **glob**: Find files by name pattern
 - **list**: Show directory tree structure
-- **git**: Git info (use only: status, diff, log, branch)
+- **git**: Git info (only status, diff, log, show, and listing branches or remotes)
 
 ## How to Plan
 

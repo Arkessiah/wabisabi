@@ -114,8 +114,19 @@ clonado puede traer uno hacia la carpeta de claves SSH del usuario.
 
 En `diff` deniega además las rutas de fuera: con dos rutas y una fuera, git actúa como `--no-index`
 sin que nadie lo pida. No limita lo que git hace por su cuenta: `commit` y `push` ejecutan los hooks
-del repo, y `push`, `reset` o `checkout` siguen sin confirmación. El modo autónomo es más estricto
-(`goal/autonomous-policy.ts`).
+del repo, y en BUILD `push`, `reset` o `checkout` siguen sin confirmación.
+
+PLAN, SEARCH y el modo autónomo solo pueden **consultar** (`git-read-only.ts`, por lista de lo
+permitido): `status`, `diff`, `log`, `show` y listar ramas y remotos.
+
+### Qué puede ejecutar cada agente
+
+`ToolRegistry.execute` ejecuta cualquier tool registrada, se le haya ofrecido o no al modelo, y un
+modelo puede nombrar una que no se le ofreció. La lista de cada agente la hace cumplir
+`agents/tool-gate.ts`, en el chat y en `collab`. `batch` y `stream` no pasan por ahí.
+
+Tab cambia la etiqueta del agente pero no sus tools ni su prompt. El límite de `git` sí sigue a la
+etiqueta: en PLAN o SEARCH solo consulta, aunque la sesión empezara en BUILD.
 
 ## Truncado
 

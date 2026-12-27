@@ -12,6 +12,7 @@ import {
 } from "../clients/api-client.js";
 import { toolRegistry, type ToolSpec } from "../tools/index.js";
 import { projectContext } from "../context/index.js";
+import { agentCallProblem } from "./tool-gate.js";
 import chalk from "chalk";
 
 // ── Types ────────────────────────────────────────────────────
@@ -250,9 +251,12 @@ Request: ${request}`;
           } catch {
             args = {};
           }
-          const result = await toolRegistry.execute(call.function.name, args, {
-            projectRoot: projectContext.getProjectRoot(),
-          });
+          const problem = agentCallProblem(config.tools, call.function.name, args);
+          const result = problem
+            ? { title: "Denied", output: `Tool call denied: ${problem}` }
+            : await toolRegistry.execute(call.function.name, args, {
+                projectRoot: projectContext.getProjectRoot(),
+              });
           messages.push({
             role: "tool",
             content: result.output,

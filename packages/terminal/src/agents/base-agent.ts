@@ -61,6 +61,7 @@ import chalk from "chalk";
 import type { TerminalIO } from "../tui/types.js";
 import { LegacyTerminalIO } from "../tui/legacy-io.js";
 import { agentSwitcher } from "../services/agent-switcher.js";
+import { agentCallProblem, isReadOnlyAgent, MUTATING_TOOLS } from "./tool-gate.js";
 import { cortexEngine } from "../cortex/index.js";
 import {
   DEFAULT_MAX_SUBAGENTS_PER_MESSAGE,
@@ -74,9 +75,6 @@ import {
 import type { ToolContext } from "../tools/index.js";
 import { detectTestCommand, runAutofixLoop, type AutofixConfig } from "../services/autofix-loop.js";
 import { ProgramMdManager } from "../context/program-md.js";
-
-// Tools that modify files - auto-log to PLAN.md
-const MUTATING_TOOLS = new Set(["write", "edit", "bash"]);
 const MAX_TOOL_ITERATIONS = 25; // Safety limit for tool-calling loop
 
 // ── Base Agent ──────────────────────────────────────────────────
@@ -1155,6 +1153,15 @@ export abstract class BaseAgent {
         return `${k}=${val.length > 40 ? val.slice(0, 40) + "..." : val}`;
       })
       .join(" ");
+
+    // Tab changes the label but not this object, so git also follows what the user sees.
+    const toolIds = this.getAvailableToolIds();
+    const readOnly = isReadOnlyAgent(toolIds) || agentSwitcher.get() !== "build";
+    const problem = agentCallProblem(toolIds, call.function.name, args, readOnly);
+    if (problem) {
+      this.io.writeOutput(`  ${chalk.red("✗")} ${chalk.bold(call.function.name)} ${chalk.dim(problem)}`);
+      return { args, output: `Tool call denied: ${problem}`, title: "Denied" };
+    }
 
     // Confirmation for destructive tools
     if (!this.autoApprove && MUTATING_TOOLS.has(call.function.name)) {
