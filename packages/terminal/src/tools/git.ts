@@ -8,9 +8,9 @@
 
 import { spawn } from "child_process";
 import { existsSync } from "fs";
-import { join } from "path";
+import { join, resolve } from "path";
 import { z } from "zod";
-import { defineTool } from "./index.js";
+import { defineTool, validatePathWithinProject } from "./index.js";
 
 const TIMEOUT = 30_000;
 const PUSH_PULL_TIMEOUT = 120_000; // Network ops get longer timeout
@@ -20,6 +20,35 @@ const ALL_SUBCOMMANDS = [
   "checkout", "stash", "show", "push", "pull", "merge",
   "reset", "remote", "tag", "cherry-pick",
 ] as const;
+
+/** Options that read or write any file, or run a program on this machine. */
+const ESCAPING_OPTIONS = [
+  "--no-index", "--output", "--file", "--pathspec-from-file",
+  "--upload-pack", "--receive-pack", "--exec",
+];
+
+/** `-F <file>`, also grouped (`-aF`). Only here: in `log`, -F is --fixed-strings. */
+const MESSAGE_FROM_FILE = /^-[a-ln-tv-zA-Z]*F/;
+
+/**
+ * Why these arguments would take git out of the project, or null. This tool does
+ * not ask before running, so it must not do what `read`, `write` and `bash` cannot.
+ */
+function escapeProblem(subcommand: string, args: string, projectRoot: string): string | null {
+  for (const arg of args.split(/\s+/).filter(Boolean)) {
+    if (arg.startsWith("--") && arg !== "--") {
+      // Git accepts any unambiguous abbreviation: --upload-p is --upload-pack.
+      const name = arg.split("=")[0];
+      if (ESCAPING_OPTIONS.some((option) => option.startsWith(name))) return `option "${name}" is not allowed`;
+    } else if (arg.startsWith("-")) {
+      if ((subcommand === "tag" || subcommand === "merge") && MESSAGE_FROM_FILE.test(arg)) return `option "-F" is not allowed`;
+    } else if (subcommand === "diff" && !validatePathWithinProject(resolve(projectRoot, arg), projectRoot).valid) {
+      // Given two paths with one outside, `diff` behaves as --no-index on its own.
+      return `"${arg}" is outside project root (${projectRoot})`;
+    }
+  }
+  return null;
+}
 
 function runGit(
   args: string[],
@@ -82,6 +111,18 @@ export const gitTool = defineTool("git", {
         output: `No .git directory found in ${cwd}. Initialize with 'git init' first.`,
         metadata: { error: true },
       };
+    }
+
+    // `commit` takes its args as the message, and `status` ignores them.
+    if (params.args && params.subcommand !== "commit" && params.subcommand !== "status") {
+      const problem = escapeProblem(params.subcommand, params.args, cwd);
+      if (problem) {
+        return {
+          title: "Access denied",
+          output: `⛔ Access denied: git ${params.subcommand}: ${problem}`,
+          metadata: { error: true, blocked: true, subcommand: params.subcommand },
+        };
+      }
     }
 
     // Build the git command arguments

@@ -101,7 +101,21 @@ clonado puede traer uno hacia la carpeta de claves SSH del usuario.
   también si es absoluta: con `enlace/../x` sin normalizar, el sistema abre otra cosa.
 - `goal/autonomous-policy.ts` usa el mismo `realTarget`. La extensión tiene su propia versión en
   `vscode/src/tool-executor.ts`, porque `core` no hace I/O: **un cambio aquí se repite allí**.
-- No cubre `bash` ni `git`, que no pasan por esta validación.
+- No cubre `bash`. `git` tiene la suya, abajo.
+
+### Argumentos de `git`
+
+`git` se ejecuta **sin pedir confirmación**, así que no puede servir para lo que `read`, `write` y
+`bash` tienen vedado. `escapeProblem` (en `git.ts`) deniega, también abreviadas:
+
+- las que leen un fichero cualquiera: `--no-index`, `--pathspec-from-file`, `--file` y `-F` (en `tag` y `merge`);
+- la que escribe donde se le diga: `--output`;
+- las que ejecutan un programa: `--upload-pack`, `--receive-pack`, `--exec`.
+
+En `diff` deniega además las rutas de fuera: con dos rutas y una fuera, git actúa como `--no-index`
+sin que nadie lo pida. No limita lo que git hace por su cuenta: `commit` y `push` ejecutan los hooks
+del repo, y `push`, `reset` o `checkout` siguen sin confirmación. El modo autónomo es más estricto
+(`goal/autonomous-policy.ts`).
 
 ## Truncado
 

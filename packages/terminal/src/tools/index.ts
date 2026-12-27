@@ -55,6 +55,11 @@ const MAX_LINE_LENGTH = 2000;
 import { normalize, relative, isAbsolute as isAbsolutePath } from "path";
 import { realTarget } from "./path-check.js";
 
+/** By segment, not by prefix: "..name" is a valid name inside the project. */
+function leavesRoot(rel: string): boolean {
+  return rel.split(/[\\/]/)[0] === ".." || isAbsolutePath(rel);
+}
+
 /**
  * Validates that a resolved path is within the project root.
  * Prevents path traversal attacks using ../../../etc/passwd patterns.
@@ -76,7 +81,7 @@ export function validatePathWithinProject(
     const rel = relative(normalizedRoot, normalizedPath);
 
     // If rel starts with .. or is absolute, it's outside project root
-    if (rel.startsWith("..") || isAbsolutePath(rel)) {
+    if (leavesRoot(rel)) {
       return {
         valid: false,
         error: `Access denied: path is outside project root (${projectRoot})`,
@@ -85,7 +90,7 @@ export function validatePathWithinProject(
 
     // Again after following symlinks: a cloned repository can bring one that points anywhere.
     const realRel = relative(realTarget(normalizedRoot), realTarget(normalizedPath));
-    if (realRel.split(/[\\/]/)[0] === ".." || isAbsolutePath(realRel)) {
+    if (leavesRoot(realRel)) {
       return {
         valid: false,
         error: `Access denied: path is a symlink that leads outside project root (${projectRoot})`,
