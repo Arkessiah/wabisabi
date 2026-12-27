@@ -21,6 +21,8 @@ terminal cerrada.
 - `harvest.ts` — destila un objetivo cumplido en una **propuesta** de skill.
 - `headless.ts` — ejecuta un turno de agente sin nadie mirando.
 - `worktree.ts` — aislamiento en `git worktree` para los objetivos que escriben.
+- `autonomous-policy.ts` — qué tools y qué llamadas concretas puede hacer un turno sin supervisión.
+- `review.ts` — `goal diff`, `goal apply` y `goal discard`.
 - `actions.ts` — crear, pausar, reanudar y borrar. Único camino para el REPL y la CLI.
 
 `tick.ts` no hace I/O, no llama al modelo, no toca el reloj. Todo lo sutil de un bucle autónomo
@@ -161,8 +163,9 @@ trabajo del usuario** significa despertarse con un repo que otro ha estado edita
 tu propio trabajo sin commitear**, y sin forma limpia de separar lo uno de lo otro ni deshacer.
 
 Por eso un objetivo que escribe recibe **su propio `git worktree`**: mismo repositorio e historia,
-directorio de trabajo y rama aparte, en `~/.wabisabi/worktrees/<sessionId>` sobre
-`wabisabi/goal-<sessionId>`. El resultado se revisa como **diff** y se tira con un comando.
+directorio de trabajo y rama aparte, en `~/.wabisabi/worktrees/<goalId>` sobre
+`wabisabi/goal-<goalId>`. Va por objetivo y no por sesión: el segundo objetivo de una sesión no puede
+empezar encima de lo que dejó el primero. El resultado se revisa como **diff** y se tira con un comando.
 **Es la diferencia entre un modo que nadie se atreve a activar y uno que compensa usar.**
 
 - **El aislamiento no es opcional con `inherit`**: se activa solo.
@@ -176,6 +179,28 @@ directorio de trabajo y rama aparte, en `~/.wabisabi/worktrees/<sessionId>` sobr
   que un objetivo cuya aportación entera es un fichero nuevo saldría con diff vacío — lo contrario
   de lo que una revisión necesita.
 - **Borrar sin `force` se niega** si hay cambios: tirar el trabajo de un objetivo debe ser deliberado.
+- **`worktreeChanges` lanza si git falla.** «Sin cambios» es un veredicto que usa el auditor; un error
+  no puede tener esa misma forma.
+- **El turno no escribe en el proyecto original**: usa un `ProjectContext` propio con
+  `createFiles: false`. El compartido se queda con el primer proyecto que ve, y el daemon atiende a
+  varios; de ahí salen también los permisos de cada proyecto.
+
+**Un worktree separa ficheros, no encierra procesos.** Por eso `bash` no está disponible.
+
+## Revisar el resultado (`review.ts`)
+
+Nada llega a la copia del usuario sin que él lo pida:
+
+| Comando | Qué hace |
+|---|---|
+| `goal diff` | Resumen por stderr y diff por stdout. Avisa de los ficheros que git ignora |
+| `goal apply` | Trae los cambios **sin commitear**. Exige la copia del usuario limpia; o encaja todo o no toca nada |
+| `goal discard` | Borra worktree y rama. Pide confirmación; sin terminal exige `--yes` |
+
+- `apply` y `discard` se niegan con el objetivo **activo**: puede haber un turno escribiendo.
+- `apply` retira el worktree al terminar, salvo que tenga ficheros ignorados o algo escrito entretanto.
+- `goal set` y `goal clear` se niegan si hay trabajo sin revisar: el registro del objetivo es lo único
+  que lleva hasta su worktree.
 
 ## Cosecha de skills (`harvest.ts`)
 
@@ -306,7 +331,7 @@ Por eso los turnos headless tienen **política propia**:
 | `goal.autonomousTools` | Efecto |
 |---|---|
 | `read-only` (**default**) | `write`, `edit` y `bash` **ni se le ofrecen al modelo**, y `git` se filtra por subcomando |
-| `inherit` | conjunto completo: el usuario acepta escrituras y shell sin supervisión |
+| `inherit` | además `write` y `edit`, solo dentro del worktree y si `allowFileWrite` está activo. **Nunca `bash`** |
 
 Retirar la tool es más fuerte que rechazarla después: **el modelo no puede pedir lo que no se le
 da**. Si aun así la pide (porque la conoce), se le responde que no está disponible y que **no la
@@ -315,8 +340,15 @@ reintente**, para que informe del bloqueo en vez de gastar iteraciones.
 **No basta con filtrar por tool.** `git` es útil en modo lectura (`status`, `diff`, `log`) pero el
 mismo tool hace `commit`, `push`, `reset` y `checkout`: dejarlo entero convertía la política
 llamada literalmente *read-only* en permiso para **reescribir y publicar historia sin supervisión**.
-El filtro es también **por subcomando**, y es una **allowlist**: un subcomando de git que se añada
+El filtro es también **por subcomando y por argumentos**, igual en las dos políticas, y es una
+**allowlist** (`branch -D` borra ramas, `diff --output=` escribe ficheros, `diff /a /b` lee fuera del repo): un subcomando de git que se añada
 mañana queda retenido hasta que alguien decida que es seguro, en vez de heredar permiso en silencio.
+
+Con `inherit` tampoco hay `commit`: ejecuta los hooks del repo, y si viven en una carpeta versionada el
+agente puede escribirlos, así que `write` + `commit` equivaldría a una shell. Por lo mismo no puede
+escribir el `.git` del worktree, que es un fichero que decide qué configuración de git se usa.
+
+**Lo que no se ofrece no se ejecuta**, aunque el modelo lo nombre.
 
 Otras protecciones:
 
