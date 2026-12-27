@@ -54,6 +54,12 @@ const MAX_DIFF_CHARS = 3_000;
 const VERDICT_TOKENS = 256;
 const DIFF_VERDICT_TOKENS = 768;
 
+/**
+ * `cortex.timeout` is tuned for helpers a user is waiting on. Nobody waits on an
+ * audit, and a late verdict beats settling a finished goal as `blocked`.
+ */
+const AUDIT_TIMEOUT_MS = 60_000;
+
 export function buildAuditPrompt(
   objective: string,
   lastTurn: string,
@@ -153,6 +159,7 @@ export async function audit(
 
   const res = await client.generateJSON<unknown>(prompt, {
     signal: options.signal,
+    minTimeoutMs: AUDIT_TIMEOUT_MS,
     maxTokens: options.changes?.files.length ? DIFF_VERDICT_TOKENS : VERDICT_TOKENS,
     // An audit on a clipped objective would judge the wrong thing, so refuse
     // rather than quietly grade half a goal.

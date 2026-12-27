@@ -73,6 +73,22 @@ Verificado con qwen2.5:3b sobre ese mismo turno:
 El bloque **solo aparece si el objetivo puede escribir**: para uno de solo lectura un repositorio
 intacto es lo correcto, y mencionarlo empujaría al auditor a bloquear trabajo válido.
 
+### Cómo decide cuando hay diff
+
+- Se le dice que **el agente no puede ejecutar comandos ni tests**. Sin eso pedía una prueba que
+  nunca iba a llegar, y el objetivo giraba con el trabajo ya hecho.
+- Responde en este orden: `pide`, `hace`, `falta`, `note` y **el veredicto al final**. Decidiendo
+  primero contestaba `continue` ante un diff correcto; sin enumerar lo que falta, daba por completos
+  trabajos a medias. `parseAudit` solo usa `verdict` y `note`.
+- Sin ficheros cambiados se mantiene la regla estricta: ante la duda, `continue`.
+
+Medido con `qwen2.5:7b` (2026-12-27) sobre 18 casos pequeños: 17 aciertos y ningún `complete` en los
+11 que no lo merecían. El modelo por defecto (`qwen2.5:0.5b`) **no se ha medido**. Los tests fijan el
+texto del prompt, no el juicio del modelo: **si se cambia la redacción, hay que volver a medir**.
+
+`complete` significa «el diff parece hacer lo pedido», no «funciona»: nadie lo ha ejecutado. Por eso
+se revisa con `goal diff` antes de `goal apply`.
+
 ## El auditor caído no conduce el bucle a ciegas
 
 Si la auditoría falla (modelo inalcanzable, timeout, salida inválida) se tolera **exactamente una**
@@ -83,6 +99,11 @@ deliberado tenga margen nuevo.
 Esto es lo que exigía el contrato de fallos de [cortex](../cortex/DOCUMENTATION.md): un auditor que
 no distingue "el modelo no responde" de "el modelo dice que sigas" es peor que no tener auditor.
 El tope de turnos sigue aplicando aunque el auditor esté muerto.
+
+**Tiempo de espera:** una auditoría dispone de al menos 60 s (`AUDIT_TIMEOUT_MS`), aunque
+`cortex.timeout` valga menos (3 s por defecto). Ese límite está pensado para ayudas que alguien
+espera en pantalla; con él, un auditor de 7B que tarda ~14 s acababa siempre en «auditoría no
+disponible». Si `cortex.timeout` es mayor, manda el configurado.
 
 ## Contabilidad de tokens: snapshot, no suma
 
@@ -105,6 +126,7 @@ corrida**; sumar mensajes cuenta doble.
 | `MAX_AUTO_TURNS` | 20 | Tope duro, sobrevive a un auditor caído |
 | `BLOCKED_STREAK_LIMIT` | 3 | Un tropiezo puntual no mata el objetivo |
 | `AUDIT_FAIL_LIMIT` | 2 | Una continuación sin auditar, no más |
+| `AUDIT_TIMEOUT_MS` | 60.000 | Mínimo por auditoría; un `cortex.timeout` mayor manda |
 | `MAX_OBJECTIVE_CHARS` | 5.000 | Un objetivo que no cabe se rechaza, no se recorta |
 
 ## Persistencia y bucle

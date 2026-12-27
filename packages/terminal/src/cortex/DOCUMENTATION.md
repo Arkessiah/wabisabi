@@ -68,6 +68,9 @@ como `invalid-output`, **distinto** de un fallo de transporte.
 `signal` en las opciones se combina con el timeout duro del cliente. Un signal ya abortado **no
 llega a hacer fetch**. Abortar durante la petición devuelve `aborted`, no `timeout`.
 
+`minTimeoutMs` sube el timeout duro **solo en esa llamada**; si el configurado es mayor, manda ese. Lo
+usa el auditor de objetivos.
+
 ## Invariantes
 
 - **Cortex nunca rompe el flujo principal.** Todo camino tiene heurística de fallback

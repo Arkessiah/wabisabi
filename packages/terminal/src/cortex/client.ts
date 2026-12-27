@@ -56,6 +56,8 @@ export interface GenerateOptions {
   maxTokens?: number;
   /** Abort from the caller; combined with the client's own hard timeout. */
   signal?: AbortSignal;
+  /** Raise the hard timeout for this call; a longer configured one still wins. */
+  minTimeoutMs?: number;
   /** Default `truncate`: correct for callers that degrade gracefully. */
   onOverflow?: OverflowPolicy;
   /** Ask Ollama for JSON natively instead of hoping the model complies. */
@@ -136,7 +138,7 @@ export class CortexClient {
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, this.timeout);
+    }, Math.max(this.timeout, options?.minTimeoutMs ?? 0));
 
     const onAbort = () => controller.abort();
     options?.signal?.addEventListener("abort", onAbort, { once: true });

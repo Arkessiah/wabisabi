@@ -150,6 +150,21 @@ describe("audit — los fallos llegan distinguibles al bucle", () => {
     if (res.ok) expect(res.result.verdict).toBe("complete");
   });
 
+  test("un auditor mas lento que cortex.timeout llega a dar su veredicto", async () => {
+    stub((_url, init) =>
+      new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve(reply({ verdict: "complete", note: "hecho" })), config.timeout + 100);
+        init?.signal?.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(new Error("aborted"));
+        });
+      }),
+    );
+
+    expect(await client().generate("ayuda rapida")).toEqual({ ok: false, failure: "timeout" });
+    expect((await audit(client(), "objetivo", "turno")).ok).toBe(true);
+  });
+
   test("Ollama caido -> ok:false con motivo 'unavailable', NO un veredicto", async () => {
     stub(() => Promise.reject(new Error("down")));
     const res = await audit(client(), "objetivo", "turno");
