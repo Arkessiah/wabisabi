@@ -2,7 +2,10 @@
  * Tests for the Soul personal memory system.
  */
 
-import { describe, expect, test, beforeEach } from "bun:test";
+import { describe, expect, test, beforeEach, afterEach } from "bun:test";
+import { mkdtempSync, rmSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
 import { SoulManager } from "../soul/index.js";
 import { SoulSchema } from "../soul/schema.js";
 
@@ -95,10 +98,18 @@ describe("SoulSchema", () => {
 });
 
 describe("SoulManager", () => {
+  let dir: string;
   let manager: SoulManager;
 
   beforeEach(() => {
-    manager = new SoulManager();
+    dir = mkdtempSync(join(tmpdir(), "wabisabi-soul-"));
+    manager = new SoulManager(join(dir, "soul.json"));
+  });
+
+  afterEach(() => {
+    // Cancels the debounced save, which would otherwise recreate the directory.
+    manager.flush();
+    rmSync(dir, { recursive: true, force: true });
   });
 
   test("starts with default preferences", () => {

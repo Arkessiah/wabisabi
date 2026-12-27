@@ -2,7 +2,7 @@
  * Subagents inside the chat agent (ARK-483): task calls of one turn run in
  * parallel, other tools keep their order, and the per-message cap holds.
  */
-import { describe, test, expect, beforeAll, beforeEach, afterEach } from "bun:test";
+import { describe, test, expect, beforeAll, beforeEach, afterEach, spyOn } from "bun:test";
 import { projectContext } from "../context/index.js";
 import { z } from "zod";
 import { SearchAgent } from "../agents/search/index.js";
@@ -10,6 +10,8 @@ import { defineTool, toolRegistry, type ToolDefinition } from "../tools/index.js
 import { taskTool } from "../tools/task.js";
 import { listTool } from "../tools/list.js";
 import { configManager } from "../config/index.js";
+import { ramManager } from "../ram/index.js";
+import { soulManager } from "../soul/index.js";
 import type { TerminalIO } from "../tui/types.js";
 
 /** Any IO method is a no-op; a spinner is an object of no-ops. */
@@ -28,16 +30,23 @@ beforeAll(async () => {
 });
 const cfg = configManager as unknown as { globalConfig: Record<string, any> };
 let savedCap: unknown;
+let tracking: Array<{ mockRestore(): void }> = [];
 
 beforeEach(() => {
   agent = new SearchAgent({ model: "m", provider: "ollama" } as any, io);
   savedCap = cfg.globalConfig.maxSubagentsPerMessage;
+  // The agent records every tool call in the user's real soul.json and ram.json.
+  tracking = [
+    spyOn(soulManager, "trackToolUse").mockImplementation(() => {}),
+    spyOn(ramManager, "trackFileAccess").mockImplementation(() => {}),
+  ];
 });
 afterEach(() => {
   cfg.globalConfig.maxSubagentsPerMessage = savedCap;
   toolRegistry.register(taskTool);
   toolRegistry.register(listTool);
   agent.client.destroy();
+  for (const spy of tracking) spy.mockRestore();
 });
 
 describe("task calls in one turn", () => {

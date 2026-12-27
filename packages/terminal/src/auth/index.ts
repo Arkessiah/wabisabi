@@ -14,7 +14,7 @@
  */
 
 import { readFileSync, mkdirSync, existsSync } from "fs";
-import { join } from "path";
+import { dirname, join } from "path";
 import { homedir } from "os";
 import { createCipheriv, createDecipheriv, randomBytes, pbkdf2Sync } from "crypto";
 import { atomicWriteFileSync } from "../utils/atomic-write.js";
@@ -176,8 +176,12 @@ export class AuthManager {
   private config: AuthConfig | null = null;
   private authPath: string;
 
-  constructor() {
-    this.authPath = join(homedir(), ".wabisabi", "auth.json");
+  /**
+   * @param authPath Injectable so tests never touch the real session: logout()
+   * truncates this file, which signs out both the CLI and the extension.
+   */
+  constructor(authPath: string = join(homedir(), ".wabisabi", "auth.json")) {
+    this.authPath = authPath;
     this.load();
   }
 
@@ -199,7 +203,7 @@ export class AuthManager {
 
   private save(): void {
     try {
-      const dir = join(homedir(), ".wabisabi");
+      const dir = dirname(this.authPath);
       if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
       const json = JSON.stringify(this.config);
       // Security (BAJA-4): Atomic write prevents corruption from crashes mid-write

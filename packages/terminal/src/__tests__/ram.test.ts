@@ -2,7 +2,10 @@
  * Tests for RAM (Working Memory) system.
  */
 
-import { describe, expect, test, beforeEach } from "bun:test";
+import { describe, expect, test, beforeEach, afterEach } from "bun:test";
+import { mkdtempSync, rmSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
 import { RamManager, classifyComplexity, scoreMessageImportance, getContextBudget } from "../ram/index.js";
 import { RamSchema } from "../ram/schema.js";
 import type { ChatMessage } from "../clients/api-client.js";
@@ -41,10 +44,18 @@ describe("RamSchema", () => {
 });
 
 describe("RamManager", () => {
+  let dir: string;
   let manager: RamManager;
 
   beforeEach(() => {
-    manager = new RamManager();
+    dir = mkdtempSync(join(tmpdir(), "wabisabi-ram-"));
+    manager = new RamManager(join(dir, "ram.json"));
+  });
+
+  afterEach(() => {
+    // Cancels the debounced save, which would otherwise recreate the directory.
+    manager.flush();
+    rmSync(dir, { recursive: true, force: true });
   });
 
   test("starts with empty working memory", () => {

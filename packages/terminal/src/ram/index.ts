@@ -15,7 +15,7 @@
  */
 
 import { readFileSync, mkdirSync, existsSync } from "fs";
-import { join } from "path";
+import { dirname, join } from "path";
 import { homedir } from "os";
 import { randomUUID } from "crypto";
 import { atomicWriteFileSync } from "../utils/atomic-write.js";
@@ -33,8 +33,7 @@ import type { ChatMessage } from "../clients/api-client.js";
 
 // ── Constants ────────────────────────────────────────────────
 
-const RAM_DIR = join(homedir(), ".wabisabi");
-const RAM_FILE = join(RAM_DIR, "ram.json");
+const DEFAULT_RAM_FILE = join(homedir(), ".wabisabi", "ram.json");
 const MAX_PINS = 50;
 const MAX_ACTIVE_FILES = 30;
 const MAX_ACTIVE_TASKS = 20;
@@ -208,7 +207,8 @@ export class RamManager {
   private dirty = false;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor() {
+  /** @param file Injectable so tests never overwrite the user's real ram.json. */
+  constructor(private readonly file: string = DEFAULT_RAM_FILE) {
     this.ram = this.createDefault();
   }
 
@@ -224,8 +224,8 @@ export class RamManager {
 
   load(): Ram {
     try {
-      if (existsSync(RAM_FILE)) {
-        const raw = readFileSync(RAM_FILE, "utf-8");
+      if (existsSync(this.file)) {
+        const raw = readFileSync(this.file, "utf-8");
         this.ram = RamSchema.parse(JSON.parse(raw));
         // Clean up expired pins
         this.cleanExpiredPins();
@@ -238,10 +238,10 @@ export class RamManager {
 
   save(): void {
     try {
-      mkdirSync(RAM_DIR, { recursive: true });
+      mkdirSync(dirname(this.file), { recursive: true });
       this.ram.metadata.updatedAt = new Date().toISOString();
       // Security (BAJA-4): Atomic write prevents corruption from crashes mid-write
-      atomicWriteFileSync(RAM_FILE, JSON.stringify(this.ram, null, 2));
+      atomicWriteFileSync(this.file, JSON.stringify(this.ram, null, 2));
       this.dirty = false;
     } catch {}
   }

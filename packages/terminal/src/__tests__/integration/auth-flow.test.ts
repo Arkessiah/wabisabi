@@ -9,20 +9,18 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { existsSync, rmSync, mkdirSync } from "fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
-import { homedir } from "os";
-
-const TEST_AUTH_DIR = join(homedir(), ".wabisabi", "integration-test-auth");
+import { tmpdir } from "os";
 
 describe("Auth Flow Integration", () => {
   const originalEnv = process.env.WABISABI_API_KEY;
+  let dir: string;
+  let authPath: string;
 
   beforeEach(() => {
-    if (existsSync(TEST_AUTH_DIR)) {
-      rmSync(TEST_AUTH_DIR, { recursive: true, force: true });
-    }
-    mkdirSync(TEST_AUTH_DIR, { recursive: true });
+    dir = mkdtempSync(join(tmpdir(), "wabisabi-auth-"));
+    authPath = join(dir, "auth.json");
   });
 
   afterEach(() => {
@@ -32,15 +30,13 @@ describe("Auth Flow Integration", () => {
     } else {
       delete process.env.WABISABI_API_KEY;
     }
-    if (existsSync(TEST_AUTH_DIR)) {
-      rmSync(TEST_AUTH_DIR, { recursive: true, force: true });
-    }
+    rmSync(dir, { recursive: true, force: true });
   });
 
   test("should initialize auth manager", async () => {
     const { AuthManager } = await import("../../auth/index.js");
 
-    const authManager = new AuthManager();
+    const authManager = new AuthManager(authPath);
     expect(authManager).toBeDefined();
     expect(typeof authManager.isAuthenticated()).toBe("boolean");
   });
@@ -49,7 +45,7 @@ describe("Auth Flow Integration", () => {
     process.env.WABISABI_API_KEY = "test-api-key-12345";
     const { AuthManager } = await import("../../auth/index.js");
 
-    const authManager = new AuthManager();
+    const authManager = new AuthManager(authPath);
     expect(authManager.isAuthenticated()).toBe(true);
 
     const headers = await authManager.getAuthHeaders();
@@ -70,12 +66,14 @@ describe("Auth Flow Integration", () => {
 
   test("should clear auth state on logout", async () => {
     process.env.WABISABI_API_KEY = "test-token-for-logout";
+    writeFileSync(authPath, "stored session");
     const { AuthManager } = await import("../../auth/index.js");
 
-    const authManager = new AuthManager();
+    const authManager = new AuthManager(authPath);
     expect(authManager.isAuthenticated()).toBe(true);
 
     authManager.logout();
+    expect(readFileSync(authPath, "utf-8")).toBe("");
 
     // After logout, config is null. But env fallback still works.
     // Clear env to truly test unauthenticated state

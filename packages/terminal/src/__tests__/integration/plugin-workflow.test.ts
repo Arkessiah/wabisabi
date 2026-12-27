@@ -10,18 +10,10 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { writeFileSync, mkdirSync, existsSync, rmSync } from "fs";
+import { writeFileSync, mkdirSync, mkdtempSync, rmSync } from "fs";
 import { join } from "path";
-import { homedir } from "os";
+import { tmpdir } from "os";
 import { PluginManager } from "../../services/plugin-manager.js";
-
-const TEST_PLUGIN_BASE = join(homedir(), ".wabisabi", "integration-test-plugins");
-let testCounter = 0;
-
-function getTestPluginDir(): string {
-  testCounter++;
-  return join(TEST_PLUGIN_BASE, `plugin-${testCounter}-${Date.now()}`);
-}
 
 function createValidManifest(name: string) {
   return {
@@ -36,19 +28,19 @@ function createValidManifest(name: string) {
 }
 
 describe("Plugin Workflow Integration", () => {
+  let root: string;
   let TEST_PLUGIN_DIR: string;
   let pluginManager: PluginManager;
 
   beforeEach(() => {
-    TEST_PLUGIN_DIR = getTestPluginDir();
-    mkdirSync(TEST_PLUGIN_DIR, { recursive: true });
-    pluginManager = new PluginManager();
+    root = mkdtempSync(join(tmpdir(), "wabisabi-plugins-"));
+    TEST_PLUGIN_DIR = join(root, "source");
+    mkdirSync(TEST_PLUGIN_DIR);
+    pluginManager = new PluginManager(join(root, "config"));
   });
 
   afterEach(() => {
-    if (existsSync(TEST_PLUGIN_DIR)) {
-      rmSync(TEST_PLUGIN_DIR, { recursive: true, force: true });
-    }
+    rmSync(root, { recursive: true, force: true });
   });
 
   test("should install and list a valid plugin", async () => {

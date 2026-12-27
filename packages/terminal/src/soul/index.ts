@@ -9,7 +9,7 @@
  */
 
 import { readFileSync, mkdirSync, existsSync } from "fs";
-import { join } from "path";
+import { dirname, join } from "path";
 import { homedir } from "os";
 import { randomUUID } from "crypto";
 import { atomicWriteFileSync } from "../utils/atomic-write.js";
@@ -28,8 +28,7 @@ import {
 
 // ── Constants ────────────────────────────────────────────────
 
-const SOUL_DIR = join(homedir(), ".wabisabi");
-const SOUL_FILE = join(SOUL_DIR, "soul.json");
+const DEFAULT_SOUL_FILE = join(homedir(), ".wabisabi", "soul.json");
 const SAVE_DEBOUNCE_MS = 5_000; // Batch saves every 5s
 const MAX_ITEMS_PER_LIST = 100; // Cap learnings/patterns lists
 
@@ -40,7 +39,8 @@ export class SoulManager {
   private dirty = false;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor() {
+  /** @param file Injectable so tests never overwrite the user's real soul.json. */
+  constructor(private readonly file: string = DEFAULT_SOUL_FILE) {
     this.soul = this.createDefault();
   }
 
@@ -60,8 +60,8 @@ export class SoulManager {
   /** Load soul from disk. Creates default if not found. */
   load(): Soul {
     try {
-      if (existsSync(SOUL_FILE)) {
-        const raw = readFileSync(SOUL_FILE, "utf-8");
+      if (existsSync(this.file)) {
+        const raw = readFileSync(this.file, "utf-8");
         const data = JSON.parse(raw);
         this.soul = SoulSchema.parse(data);
       }
@@ -75,10 +75,10 @@ export class SoulManager {
   /** Save soul to disk immediately. */
   save(): void {
     try {
-      mkdirSync(SOUL_DIR, { recursive: true });
+      mkdirSync(dirname(this.file), { recursive: true });
       this.soul.metadata.updatedAt = new Date().toISOString();
       // Security (BAJA-4): Atomic write prevents corruption from crashes mid-write
-      atomicWriteFileSync(SOUL_FILE, JSON.stringify(this.soul, null, 2));
+      atomicWriteFileSync(this.file, JSON.stringify(this.soul, null, 2));
       this.dirty = false;
     } catch {
       // Silently fail - don't break the user's workflow
