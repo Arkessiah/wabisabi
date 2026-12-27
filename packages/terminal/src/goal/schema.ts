@@ -83,7 +83,9 @@ export const GoalConfigSchema = z.object({
    * `read-only` (default): `write`, `edit` and `bash` are withheld. Enabling
    * `allowBash` was consent given **with a confirmation prompt in front of you**,
    * one call at a time; it is not consent for a loop to run shell commands while
-   * you sleep. `inherit` is that second, separate decision.
+   * you sleep. `inherit` is that second, separate decision: it adds `write` and
+   * `edit` (if `allowFileWrite` is on) inside the goal's own worktree. `bash` is
+   * never available unattended: a worktree does not confine a shell.
    */
   autonomousTools: z.enum(["read-only", "inherit"]).default("read-only"),
   /** Tool-call iterations allowed inside a single unattended turn. */

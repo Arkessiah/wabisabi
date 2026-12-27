@@ -21,77 +21,34 @@
  */
 
 import { ApiClient, type ChatMessage } from "../clients/api-client.js";
-import { toolRegistry } from "../tools/index.js";
+import { checkPermission, toolRegistry } from "../tools/index.js";
+import { allowedToolIds, isCallAllowed, type AutonomousToolPolicy } from "./autonomous-policy.js";
 import type { SessionInfo, MessageUsage } from "../session/types.js";
 
-/** Same set the interactive agent gates behind a confirmation prompt. */
-export const MUTATING_TOOLS = new Set(["write", "edit", "bash"]);
-
-/** Tools a headless turn may use when nobody can approve anything. */
-export const READ_ONLY_TOOLS = ["read", "grep", "glob", "list", "git", "web", "skill"];
-
-/**
- * Tools withheld when nobody is watching even though they do not touch the
- * filesystem. `web` makes outbound requests, and a model can encode whatever it
- * just read into a URL — supervised that is a visible action, unsupervised it is
- * an exfiltration channel nobody sees. Enable it with `inherit` if you want it.
- */
-export const UNSUPERVISED_DENY = new Set(["web"]);
-
-/**
- * `git` is in the read-only set for `status`/`diff`/`log`, which are genuinely
- * useful context for a goal. But the tool also does `commit`, `push`, `reset`
- * and `checkout`, so tool-level gating alone would let an unattended loop
- * rewrite and publish history under a policy literally named "read-only".
- *
- * Gating therefore happens at the SUBCOMMAND level too. Allowlist, not
- * blocklist: a git subcommand added later is withheld until someone decides it
- * is safe, rather than silently inheriting permission.
- */
-export const READ_ONLY_GIT_SUBCOMMANDS = new Set(["status", "diff", "log", "show", "branch", "remote"]);
-
-/** Whether a specific call is allowed, once the tool itself is. */
-export function isCallAllowed(
-  policy: AutonomousToolPolicy,
-  name: string,
-  args: Record<string, unknown>,
-): { allowed: true } | { allowed: false; why: string } {
-  if (policy === "inherit") return { allowed: true };
-
-  if (MUTATING_TOOLS.has(name) || UNSUPERVISED_DENY.has(name)) {
-    return { allowed: false, why: `"${name}" no esta disponible en ejecucion autonoma sin supervision` };
-  }
-
-  if (name === "git") {
-    const sub = typeof args.subcommand === "string" ? args.subcommand : "";
-    if (!READ_ONLY_GIT_SUBCOMMANDS.has(sub)) {
-      return {
-        allowed: false,
-        why: `"git ${sub || "?"}" modifica el repositorio y no esta disponible sin supervision; ` +
-          `solo puedes usar: ${[...READ_ONLY_GIT_SUBCOMMANDS].join(", ")}`,
-      };
-    }
-  }
-
-  return { allowed: true };
-}
-
-export type AutonomousToolPolicy = "read-only" | "inherit";
+export {
+  allowedToolIds,
+  isCallAllowed,
+  MUTATING_TOOLS,
+  READ_ONLY_GIT_SUBCOMMANDS,
+  READ_ONLY_TOOLS,
+  UNSUPERVISED_DENY,
+  type AutonomousToolPolicy,
+} from "./autonomous-policy.js";
 
 export interface HeadlessTurnOptions {
   /**
    * `read-only` (default): mutating tools are withheld.
-   * `inherit`: the full tool set, i.e. the user has explicitly accepted
-   * unattended writes and shell commands.
+   * `inherit`: also `write` and `edit`, inside `projectRoot` only and as long as
+   * `allowFileWrite` is on. Never a shell.
    */
   policy?: AutonomousToolPolicy;
   /** Tool ids the agent would normally have. */
   toolIds?: string[];
   maxIterations?: number;
   /**
-   * Where the tools operate. Defaults to the session's project root; a writing
-   * goal passes its isolated worktree instead, so nothing it does lands in the
-   * user's working tree.
+   * Where the tools operate. Defaults to the session's project root for reading;
+   * a writing goal must pass its isolated worktree, and without it writes are
+   * refused rather than landing in the user's working tree.
    */
   projectRoot?: string;
   log?: (message: string) => void;
@@ -107,15 +64,6 @@ export interface HeadlessTurnResult {
   withheld: string[];
   stoppedBy: "done" | "iteration-limit" | "aborted" | "error";
   error?: string;
-}
-
-/** The tool ids actually offered, given the policy. */
-export function allowedToolIds(
-  policy: AutonomousToolPolicy,
-  toolIds: string[] = READ_ONLY_TOOLS,
-): string[] {
-  if (policy === "inherit") return toolIds;
-  return toolIds.filter((id) => !MUTATING_TOOLS.has(id) && !UNSUPERVISED_DENY.has(id));
 }
 
 /**
@@ -147,7 +95,11 @@ export async function runHeadlessTurn(
   const maxIterations = options.maxIterations ?? 10;
   const log = options.log ?? (() => {});
 
-  const offered = allowedToolIds(policy, options.toolIds);
+  const wanted = allowedToolIds(policy, options.toolIds);
+  const offered = wanted.filter(checkPermission);
+  if (offered.length < wanted.length) {
+    log(`turno headless: tu configuracion no permite ${wanted.filter((id) => !offered.includes(id)).join(", ")}`);
+  }
   const specs = toolRegistry.toToolSpecs(offered);
   const withheld: string[] = [];
 
@@ -245,7 +197,7 @@ export async function runHeadlessTurn(
 
       // Withheld rather than executed. The model is told plainly, so it can
       // report the blocker instead of looping on something it will never get.
-      const verdict = isCallAllowed(policy, name, args);
+      const verdict = isCallAllowed(policy, name, args, { offered, root: options.projectRoot });
       if (!verdict.allowed) {
         withheld.push(name);
         log(`turno headless: ${verdict.why}`);

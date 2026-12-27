@@ -84,9 +84,12 @@ describe("politica de herramientas sin supervision", () => {
     expect(allowedToolIds("read-only", all)).toEqual(["read", "grep"]);
   });
 
-  test("inherit las conserva todas", () => {
-    const all = ["read", "write", "edit", "bash"];
-    expect(allowedToolIds("inherit", all)).toEqual(all);
+  test("inherit ofrece escribir SIN que nadie le pase la lista, y nunca bash", () => {
+    // El puente no pasa toolIds: con la lista de solo lectura por defecto,
+    // inherit no podia escribir y ningun test lo veia.
+    expect(allowedToolIds("inherit")).toEqual(expect.arrayContaining(["read", "write", "edit"]));
+    expect(allowedToolIds("inherit")).not.toContain("bash");
+    expect(allowedToolIds("inherit", ["read", "write", "bash"])).toEqual(["read", "write"]);
   });
 
   test("el conjunto read-only por defecto no contiene ninguna mutante", () => {
@@ -129,14 +132,20 @@ describe("una tool mutante no llega a ejecutarse en read-only", () => {
     expect(client.seen[0]?.specs.map((s) => s.function.name)).toEqual(["read"]);
   });
 
-  test("con inherit si se le ofrece (el usuario lo acepto explicitamente)", async () => {
-    const client = scriptedClient([{ content: "ok" }]);
-    await runHeadlessTurn(client, session(), "sys", "x", {
-      policy: "inherit",
-      toolIds: ["read", "bash"],
-    });
+  test("con inherit, bash pedido por su nombre tampoco se ejecuta", async () => {
+    const client = scriptedClient([{ content: null, tool_calls: [bashCall] }, { content: "ok" }]);
+    const res = await runHeadlessTurn(client, session(), "sys", "x", { policy: "inherit", projectRoot: "/tmp" });
 
-    expect(client.seen[0]?.specs.map((s) => s.function.name)).toContain("bash");
+    expect(client.seen[0]?.specs.map((s) => s.function.name)).not.toContain("bash");
+    expect(res.withheld).toEqual(["bash"]);
+    expect(res.toolCalls).toBe(0);
+  });
+
+  test("lo que no se ofrece no se ejecuta, aunque el modelo lo nombre", () => {
+    for (const name of ["update_plan", "update_todo", "task", "inventada"]) {
+      expect(isCallAllowed("read-only", name, {}).allowed).toBe(false);
+      expect(isCallAllowed("inherit", name, {}).allowed).toBe(false);
+    }
   });
 });
 
@@ -169,9 +178,35 @@ describe("git: la etiqueta read-only tiene que ser cierta", () => {
     }
   });
 
-  test("con inherit, git completo (el usuario lo acepto)", () => {
-    expect(isCallAllowed("inherit", "git", { subcommand: "push" }).allowed).toBe(true);
-    expect(isCallAllowed("inherit", "bash", {}).allowed).toBe(true);
+  test("con inherit, git sigue siendo solo de consulta", () => {
+    for (const sub of ["push", "commit", "add", "reset", "checkout", "stash"]) {
+      expect(isCallAllowed("inherit", "git", { subcommand: sub }).allowed).toBe(false);
+    }
+  });
+
+  test("los argumentos tampoco pueden escribir, borrar ni salir del repo", () => {
+    const denied: Array<[string, string]> = [
+      ["branch", "-D main"], ["branch", "nueva"], ["branch", "-m otra"], ["branch", "--list -D main"],
+      ["remote", "add x https://example.com"], ["remote", "set-url origin https://example.com"],
+      ["diff", "--output=/tmp/x"], ["diff", "--output /tmp/x"], ["log", "-p --output=x"], ["show", "--ext-diff"],
+      ["diff", "--no-index a b"], ["diff", "/etc/hosts a.txt"], ["diff", "../otro/a a.txt"],
+      ["diff", "~/x a.txt"], ["diff", "C:\\x a.txt"], ["diff", "src/../../x a.txt"], ["show", "--textconv"],
+    ];
+    for (const policy of ["read-only", "inherit"] as const) {
+      for (const [subcommand, args] of denied) {
+        expect({ args, ok: isCallAllowed(policy, "git", { subcommand, args }).allowed }).toEqual({ args, ok: false });
+      }
+    }
+  });
+
+  test("las consultas normales pasan", () => {
+    const ok: Array<[string, string | undefined]> = [
+      ["branch", undefined], ["branch", "-a"], ["remote", "-v"], ["diff", "HEAD~1 -- src/a.ts"],
+      ["diff", "main..HEAD --stat"], ["log", "-5 --oneline"], ["log", "-n 5 --author=x"], ["show", "HEAD:src/a.ts"],
+    ];
+    for (const [subcommand, args] of ok) {
+      expect({ args, ok: isCallAllowed("read-only", "git", { subcommand, args }).allowed }).toEqual({ args, ok: true });
+    }
   });
 
   test("en el turno real, un git commit se retiene y no se ejecuta", async () => {

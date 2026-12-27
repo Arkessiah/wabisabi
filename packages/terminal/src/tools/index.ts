@@ -112,7 +112,7 @@ export { TOOL_PERMISSION_MAP };
 /** Schema defaults, resolved once, for keys an older config never wrote. */
 const PERMISSION_DEFAULTS = ToolPermissionsSchema.parse({});
 
-function checkPermission(toolId: string): boolean {
+export function checkPermission(toolId: string): boolean {
   const config = configManager.getMerged();
   const key = TOOL_PERMISSION_MAP[toolId];
   // An unmapped tool runs ungated. That is the behaviour, not an accident, but
