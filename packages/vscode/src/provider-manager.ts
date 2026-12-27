@@ -28,7 +28,11 @@ export interface ResolvedProvider {
 // ── ProviderManager ──────────────────────────────────────────────
 
 export class ProviderManager {
-  constructor(private config: WabiSabiConfig) {}
+  /** @param freshToken Injectable so tests never send the user's real session anywhere. */
+  constructor(
+    private config: WabiSabiConfig,
+    private freshToken: (url: string, force?: boolean) => Promise<string | undefined> = getFreshToken,
+  ) {}
 
   /**
    * Resolve the best available provider based on strategy.
@@ -118,7 +122,7 @@ export class ProviderManager {
       type: "substratum",
       baseUrl: url,
       ...auth,
-      tokenProvider: auth.bearerToken ? (force) => getFreshToken(url, force) : undefined,
+      tokenProvider: auth.bearerToken ? (force) => this.freshToken(url, force) : undefined,
     };
   }
 
@@ -146,10 +150,10 @@ export class ProviderManager {
       }
     };
     if (auth.bearerToken && jwtExp(auth.bearerToken) !== undefined) {
-      let token = await getFreshToken(url);
+      let token = await this.freshToken(url);
       let status = await get("/me", { Authorization: `Bearer ${token}` });
       if (status === 401) {
-        token = await getFreshToken(url, true);
+        token = await this.freshToken(url, true);
         status = await get("/me", { Authorization: `Bearer ${token}` });
       }
       return { ok: status === 200, detail: status ? `/me answered HTTP ${status}` : "/me unreachable" };

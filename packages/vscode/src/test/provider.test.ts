@@ -42,7 +42,7 @@ describe("ProviderManager.checkSubstratum", () => {
 
   afterAll(() => server.close());
 
-  const manager = () => new ProviderManager({ substratumUrl: url } as any) as any;
+  const manager = (token?: string) => new ProviderManager({ substratumUrl: url } as any, async () => token) as any;
 
   it("checks a pasted API key against /v1/models, not /me", async () => {
     hits.length = 0;
@@ -52,8 +52,10 @@ describe("ProviderManager.checkSubstratum", () => {
 
   it("checks a login (JWT) against /me, so a dead one fails here", async () => {
     hits.length = 0;
-    assert.equal(await manager().checkSubstratum({ bearerToken: jwt(Math.floor(Date.now() / 1000) + 3600) }), false);
-    assert.ok(hits.length > 0 && hits.every((h) => h.startsWith("/me ")), hits.join(" | "));
+    const token = jwt(Math.floor(Date.now() / 1000) + 3600);
+    assert.equal(await manager(token).checkSubstratum({ bearerToken: token }), false);
+    // Once, and once more after asking for a refreshed token.
+    assert.deepEqual(hits, [`/me Bearer ${token}`, `/me Bearer ${token}`]);
   });
 });
 
