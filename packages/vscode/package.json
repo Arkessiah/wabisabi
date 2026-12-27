@@ -2,7 +2,7 @@
   "name": "wabisabi-ai",
   "displayName": "WabiSabi AI",
   "description": "WabiSabi AI coding agent for VS Code — pairs with the WabiSabi CLI and your Substratum backend",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "publisher": "wabisabi",
   "license": "MIT",
   "engines": {
@@ -167,7 +167,7 @@
       }
     ],
     "configuration": {
-      "title": "WabiSabi 0.2.6",
+      "title": "WabiSabi 0.2.7",
       "properties": {
         "wabisabi.model": {
           "type": "string",
