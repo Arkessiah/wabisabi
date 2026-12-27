@@ -77,12 +77,13 @@ export class ProjectContext {
     this.todoMd = new TodoMdManager(this.projectRoot);
     this.skills = new SkillsManager(this.projectRoot);
 
-    // 5. Create MD files if they don't exist
+    // 5. Create MD files if they don't exist. AGENTS.md and PLAN.md describe the
+    // stack, so they wait for a session where it is detected; TODO.md does not.
     try {
-      if (!this.agentsMd.exists()) {
+      if (this.stack && !this.agentsMd.exists()) {
         this.agentsMd.write(this.stack);
       }
-      if (!this.planMd.exists()) {
+      if (this.stack && !this.planMd.exists()) {
         this.planMd.write(this.stack);
       }
       if (!this.todoMd.exists()) {
