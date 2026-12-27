@@ -272,7 +272,7 @@ program
     }
 
     if (options.test) {
-      await testConnectivity();
+      if (!(await testConnectivity())) process.exitCode = 1;
       return;
     }
 

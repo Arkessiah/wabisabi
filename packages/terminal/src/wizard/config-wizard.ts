@@ -161,8 +161,10 @@ async function configureSubstratum(): Promise<void> {
 
 /**
  * Test connectivity to all configured endpoints.
+ * Returns false if any enabled one is unreachable, so the CLI can exit non-zero.
  */
-async function testConnectivity(): Promise<void> {
+export async function testConnectivity(): Promise<boolean> {
+  let allReachable = true;
   const providers = configManager.getProviders();
 
   console.log(chalk.dim("\n  Testing connectivity...\n"));
@@ -175,6 +177,7 @@ async function testConnectivity(): Promise<void> {
         console.log(chalk.dim(`    Models: ${result.models.slice(0, 5).join(", ")}`));
       }
     } else {
+      allReachable = false;
       console.log(chalk.red(`  ✗ Substratum: not reachable (${providers.substratum.url})`));
     }
   } else {
@@ -189,11 +192,13 @@ async function testConnectivity(): Promise<void> {
         console.log(chalk.dim(`    Models: ${result.models.slice(0, 5).join(", ")}`));
       }
     } else {
+      allReachable = false;
       console.log(chalk.red(`  ✗ ${node.name}: not reachable (${node.url})`));
     }
   }
 
   console.log();
+  return allReachable;
 }
 
 /**
