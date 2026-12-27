@@ -6,13 +6,14 @@
  * Security features:
  * - Uses execFileSync instead of execSync (prevents shell injection)
  * - Arguments passed as array (no shell metacharacter interpretation)
+ * - Search path confined to the project root, like read, list and glob
  */
 
 import { execFileSync } from "child_process";
 import { readFileSync, readdirSync, statSync } from "fs";
 import { resolve, isAbsolute, join, relative } from "path";
 import { z } from "zod";
-import { defineTool } from "./index.js";
+import { defineTool, validatePathWithinProject } from "./index.js";
 import { unreadablePathReason } from "./path-check.js";
 
 const MAX_MATCHES = 100;
@@ -145,6 +146,16 @@ export const grepTool = defineTool("grep", {
         ? args.path
         : resolve(ctx.projectRoot, args.path)
       : ctx.projectRoot;
+
+    // Security: Validate path is within project root
+    const validation = validatePathWithinProject(searchPath, ctx.projectRoot);
+    if (!validation.valid) {
+      return {
+        title: "Access denied",
+        output: `⛔ ${validation.error}`,
+        metadata: { error: true, blocked: true, matches: 0, truncated: false },
+      };
+    }
 
     // Validate regex before running
     try {
