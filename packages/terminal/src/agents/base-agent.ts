@@ -19,6 +19,7 @@ import {
 } from "../clients/api-client.js";
 import { toolRegistry, type ToolSpec } from "../tools/index.js";
 import { projectContext } from "../context/index.js";
+import { stackTechnologies } from "../context/detector.js";
 import { sessionManager } from "../session/index.js";
 import { PlanMdManager } from "../context/plan-md.js";
 import { configManager } from "../config/index.js";
@@ -1414,12 +1415,8 @@ export abstract class BaseAgent {
     // Track project context in soul
     const root = projectContext.getProjectRoot();
     if (root) {
-      const stack = projectContext.getStack();
       const projectName = root.split("/").pop() || root;
-      const techs = [
-        ...(stack?.languages || []),
-        ...(stack?.frameworks || []),
-      ].filter(Boolean);
+      const techs = stackTechnologies(projectContext.getStack());
       soulManager.trackProjectContext(root, projectName, techs);
     }
 

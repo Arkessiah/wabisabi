@@ -21,6 +21,12 @@ export interface ProjectStack {
   projectName: string;
 }
 
+/** Languages and frameworks worth remembering; the "unknown" placeholder is not one. */
+export function stackTechnologies(stack: ProjectStack | null): string[] {
+  if (!stack) return [];
+  return [...stack.language, ...stack.framework].filter((t) => t && t !== "unknown");
+}
+
 export class StackDetector {
   constructor(private projectRoot: string) {}
 
