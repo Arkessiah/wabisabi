@@ -13,6 +13,7 @@ import { readFileSync, readdirSync, statSync } from "fs";
 import { resolve, isAbsolute, join, relative } from "path";
 import { z } from "zod";
 import { defineTool } from "./index.js";
+import { unreadablePathReason } from "./path-check.js";
 
 const MAX_MATCHES = 100;
 
@@ -78,6 +79,22 @@ function grepFallback(
     ? new RegExp(include.replace(/\*/g, ".*").replace(/\?/g, "."))
     : null;
 
+  function searchFile(filePath: string): void {
+    try {
+      const content = readFileSync(filePath, "utf-8");
+      const lines = content.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        if (regex.test(lines[i])) {
+          results.push(`${filePath}:${i + 1}:${lines[i]}`);
+          if (results.length >= MAX_MATCHES) break;
+        }
+        regex.lastIndex = 0;
+      }
+    } catch {
+      // Skip unreadable files
+    }
+  }
+
   function walk(dir: string): void {
     if (results.length >= MAX_MATCHES) return;
 
@@ -98,25 +115,13 @@ function grepFallback(
       } else if (entry.isFile()) {
         const filePath = join(dir, entry.name);
         if (includeRegex && !includeRegex.test(entry.name)) continue;
-
-        try {
-          const content = readFileSync(filePath, "utf-8");
-          const lines = content.split("\n");
-          for (let i = 0; i < lines.length; i++) {
-            if (regex.test(lines[i])) {
-              results.push(`${filePath}:${i + 1}:${lines[i]}`);
-              if (results.length >= MAX_MATCHES) break;
-            }
-            regex.lastIndex = 0;
-          }
-        } catch {
-          // Skip unreadable files
-        }
+        searchFile(filePath);
       }
     }
   }
 
-  walk(searchPath);
+  if (statSync(searchPath).isFile()) searchFile(searchPath);
+  else walk(searchPath);
   return results.join("\n");
 }
 
@@ -148,6 +153,15 @@ export const grepTool = defineTool("grep", {
       return {
         title: "Invalid pattern",
         output: `Invalid regex pattern "${args.pattern}": ${err instanceof Error ? err.message : "syntax error"}`,
+        metadata: { error: true, matches: 0, truncated: false },
+      };
+    }
+
+    const unreadable = unreadablePathReason(searchPath);
+    if (unreadable) {
+      return {
+        title: "Cannot search",
+        output: unreadable,
         metadata: { error: true, matches: 0, truncated: false },
       };
     }

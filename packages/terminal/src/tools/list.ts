@@ -8,6 +8,7 @@ import { readdirSync, statSync } from "fs";
 import { resolve, isAbsolute, join, basename } from "path";
 import { z } from "zod";
 import { defineTool, validatePathWithinProject } from "./index.js";
+import { unreadablePathReason } from "./path-check.js";
 
 const MAX_FILES = 100;
 const DEFAULT_IGNORE = new Set([
@@ -118,6 +119,22 @@ export const listTool = defineTool("list", {
         title: "Access denied",
         output: `⛔ ${validation.error}`,
         metadata: { error: true, blocked: true, path: dirPath },
+      };
+    }
+
+    const unreadable = unreadablePathReason(dirPath);
+    if (unreadable) {
+      return {
+        title: "Cannot list",
+        output: unreadable,
+        metadata: { error: true, path: dirPath },
+      };
+    }
+    if (!statSync(dirPath).isDirectory()) {
+      return {
+        title: "Not a directory",
+        output: `"${dirPath}" is a file. Use the "read" tool to view its content.`,
+        metadata: { error: true, path: dirPath },
       };
     }
 
