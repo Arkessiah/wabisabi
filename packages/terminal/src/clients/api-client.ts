@@ -125,6 +125,18 @@ export interface ProviderStatus {
   models?: string[];
 }
 
+/**
+ * True when the request got as far as a server. The provider probe has a short
+ * timeout, so a busy server can fail it and still take the request: in that case
+ * "not configured" would hide the real failure.
+ */
+function reachedProvider(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.message === "Request timed out" || error.message.startsWith("HTTP "))
+  );
+}
+
 function formatNetworkError(error: unknown, providerUrl: string): string {
   if (error instanceof TypeError) {
     return `Cannot connect to ${providerUrl}. Check that the server is running and accessible.`;
@@ -600,7 +612,7 @@ export class ApiClient {
       const providerUrl = this.activeProvider === "ollama"
         ? (this.activeNodeName ? this.ollamaCluster.getStatus().find(n => n.name === this.activeNodeName)?.url : this.substratumUrl) || this.substratumUrl
         : this.substratumUrl;
-      const errorMsg = !this.providerAvailable
+      const errorMsg = !this.providerAvailable && !reachedProvider(error)
         ? `No AI providers available. Configure Substratum or Ollama via 'wabisabi config --wizard'.`
         : formatNetworkError(error, providerUrl);
 
