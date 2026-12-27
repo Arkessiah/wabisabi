@@ -18,6 +18,8 @@ import { ProviderManager, type ProviderType } from "./provider-manager";
 import { LLMClient } from "./llm-client";
 import { askOracle, oracleMarkdown, OracleError } from "./oracle";
 
+const MODELS_RECHECK_MS = 60_000;
+
 let statusBar: StatusBarManager;
 
 export async function activate(context: vscode.ExtensionContext) {
@@ -39,17 +41,29 @@ export async function activate(context: vscode.ExtensionContext) {
   );
 
   // Models tree
-  const modelsProvider = new ModelsProvider(config);
+  const modelsProvider = new ModelsProvider(config, (connected) => {
+    void vscode.commands.executeCommand("setContext", "wabisabi.substratumConnected", connected);
+  });
+  // The view is hidden while disconnected, so nothing else would notice
+  // Substratum coming back (or going away).
+  const recheck = setInterval(() => {
+    if (vscode.window.state.focused) void modelsProvider.refresh();
+  }, MODELS_RECHECK_MS);
+  void modelsProvider.refresh();
   context.subscriptions.push(
     vscode.window.registerTreeDataProvider("wabisabi.models", modelsProvider),
     modelsProvider,
+    { dispose: () => clearInterval(recheck) },
+    vscode.window.onDidChangeWindowState((e) => {
+      if (e.focused) void modelsProvider.refresh();
+    }),
     // Also covers edits made in Settings. A new server or strategy means a new list.
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (!e.affectsConfiguration("wabisabi")) return;
       const newSource = ["providerStrategy", "substratumUrl", "ollamaUrl"].some((k) =>
         e.affectsConfiguration(`wabisabi.${k}`),
       );
-      if (newSource) modelsProvider.refresh();
+      if (newSource) void modelsProvider.refresh();
       else modelsProvider.redraw();
       statusBar.update();
     }),
@@ -176,7 +190,9 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("wabisabi.selectModel", (model?: string, type?: ProviderType) => {
       if (model) setCurrentModel(config, model, type);
     }),
-    vscode.commands.registerCommand("wabisabi.refreshModels", () => modelsProvider.refresh()),
+    vscode.commands.registerCommand("wabisabi.refreshModels", () =>
+      vscode.window.withProgress({ location: { viewId: "wabisabi.models" } }, () => modelsProvider.refresh()),
+    ),
 
     vscode.commands.registerCommand("wabisabi.switchStrategy", async () => {
       const strategies = [
@@ -200,7 +216,7 @@ export async function activate(context: vscode.ExtensionContext) {
       const { runOnboardingVSCode } = await import("./onboarding");
       await runOnboardingVSCode(config);
       agentsProvider.refresh();
-      modelsProvider.refresh();
+      void modelsProvider.refresh();
       statusBar.update();
     }),
 

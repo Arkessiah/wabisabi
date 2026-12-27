@@ -1,9 +1,8 @@
 /**
  * Models Tree Data Provider
  *
- * Lists what the active provider serves (Substratum or Ollama); a click makes
- * that model the current one. A provider that serves nothing and one that
- * could not be asked are shown as different things.
+ * Lists what Substratum serves; a click makes that model the one the chat asks
+ * for. The view is hidden while the chat is not connected to Substratum.
  */
 
 import * as vscode from "vscode";
@@ -51,11 +50,8 @@ export function setCurrentModel(config: WabiSabiConfig, model: string, type?: Pr
   else config.setModel(model);
 }
 
-const PROVIDER_NAMES: Record<ProviderType, string> = { substratum: "Substratum", ollama: "Ollama" };
-
 function modelItem(id: string, active: boolean, type?: ProviderType): vscode.TreeItem {
   const item = new vscode.TreeItem(id, vscode.TreeItemCollapsibleState.None);
-  item.description = type && PROVIDER_NAMES[type];
   item.iconPath = new vscode.ThemeIcon(active ? "check" : "circle-outline");
   item.tooltip = active ? `${id} (current)` : `Use ${id}`;
   item.contextValue = "model";
@@ -63,34 +59,47 @@ function modelItem(id: string, active: boolean, type?: ProviderType): vscode.Tre
   return item;
 }
 
-function messageItem(label: string, icon: string, tooltip: string): vscode.TreeItem {
-  const item = new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.None);
-  item.iconPath = new vscode.ThemeIcon(icon);
-  item.tooltip = tooltip;
+function emptyItem(): vscode.TreeItem {
+  const item = new vscode.TreeItem("Substratum has no models. Click to retry", vscode.TreeItemCollapsibleState.None);
+  item.iconPath = new vscode.ThemeIcon("info");
+  item.tooltip = "Substratum answered, but it serves no models. Check that its model engine is running.";
   item.command = { command: "wabisabi.refreshModels", title: "Refresh Models" };
   return item;
+}
+
+/** Whether the chat would be served by Substratum, and it answered. */
+function isConnected(list: ModelList): boolean {
+  return list.type === "substratum" && !list.error;
 }
 
 export class ModelsProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
   private _onDidChangeTreeData = new vscode.EventEmitter<vscode.TreeItem | undefined>();
   readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
-  /** Kept between redraws: moving the check mark must not ask the network again. */
-  private list: Promise<ModelList> | null = null;
+  private list: ModelList = { models: [] };
+  private requests = 0;
 
+  /** @param onConnection Told after each check; the view only exists while connected. */
   constructor(
     private readonly config: WabiSabiConfig,
+    private readonly onConnection: (connected: boolean) => void,
     private readonly load: (config: WabiSabiConfig) => Promise<ModelList> = listProviderModels,
   ) {}
 
-  /** Redraw with the list already fetched. */
+  /** Redraw with the list already fetched: moving the check mark needs no request. */
   redraw(): void {
     this._onDidChangeTreeData.fire(undefined);
   }
 
-  /** Ask the provider again. */
-  refresh(): void {
-    this.list = null;
-    this.redraw();
+  /** Ask the provider again. The old list stays on screen meanwhile. */
+  async refresh(): Promise<void> {
+    const request = ++this.requests;
+    const list = await this.load(this.config);
+    // A later refresh (say, for a new server) makes this answer stale.
+    if (request !== this.requests) return;
+    const changed = JSON.stringify(list) !== JSON.stringify(this.list);
+    this.list = list;
+    this.onConnection(isConnected(list));
+    if (changed) this.redraw();
   }
 
   dispose(): void {
@@ -101,21 +110,10 @@ export class ModelsProvider implements vscode.TreeDataProvider<vscode.TreeItem> 
     return element;
   }
 
-  async getChildren(): Promise<vscode.TreeItem[]> {
-    const { models, type, error } = await (this.list ??= this.load(this.config));
-    if (error) {
-      return [messageItem("Could not list models. Click to retry", "warning", error)];
-    }
-    if (models.length === 0) {
-      const server = type ? PROVIDER_NAMES[type] : "The provider";
-      return [
-        messageItem(
-          `${server} has no models. Click to retry`,
-          "info",
-          `${server} answered, but it serves no models. Check that its model engine is running.`,
-        ),
-      ];
-    }
+  getChildren(): vscode.TreeItem[] {
+    if (!isConnected(this.list)) return [];
+    const { models, type } = this.list;
+    if (models.length === 0) return [emptyItem()];
     const current = currentModel(this.config, type);
     return models.map((id) => modelItem(id, sameModel(id, current), type));
   }
