@@ -6,7 +6,7 @@
  */
 
 import { writeFileSync, readFileSync, mkdirSync, existsSync } from "fs";
-import { resolve, isAbsolute, dirname, basename } from "path";
+import { resolve, dirname, basename } from "path";
 import { z } from "zod";
 import { defineTool, validatePathWithinProject } from "./index.js";
 import { generateDiff } from "./diff.js";
@@ -23,9 +23,7 @@ export const writeTool = defineTool("write", {
     userRequested: z.boolean().optional().describe("Set to true ONLY if the user explicitly asked to create this .md file. Required for creating new markdown files."),
   }),
   async execute(args, ctx) {
-    const filePath = isAbsolute(args.filePath)
-      ? args.filePath
-      : resolve(ctx.projectRoot, args.filePath);
+    const filePath = resolve(ctx.projectRoot, args.filePath);
 
     // Security: Validate path is within project root
     const validation = validatePathWithinProject(filePath, ctx.projectRoot);

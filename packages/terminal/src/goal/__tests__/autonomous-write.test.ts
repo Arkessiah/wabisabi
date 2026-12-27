@@ -45,6 +45,8 @@ describe("escritura autonoma", () => {
   test.skipIf(process.platform === "win32")("un enlace simbolico no sirve para salir", () => {
     symlinkSync(join(base, "original"), join(root, "enlace"));
     expect(write("enlace/a.ts")).toBe(false);
+    symlinkSync(join(base, "original", "nuevo.ts"), join(root, "roto.ts"));
+    expect(write("roto.ts")).toBe(false);
   });
 
   test("sin copia aislada no se escribe en ningun sitio", () => {

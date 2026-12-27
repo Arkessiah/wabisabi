@@ -5,7 +5,7 @@
  */
 
 import { readFileSync, existsSync, statSync } from "fs";
-import { resolve, isAbsolute } from "path";
+import { resolve } from "path";
 import { z } from "zod";
 import { defineTool, addLineNumbers, validatePathWithinProject } from "./index.js";
 
@@ -53,9 +53,7 @@ export const readTool = defineTool("read", {
       .describe("Maximum number of lines to read (default: 2000)"),
   }),
   async execute(args, ctx) {
-    const filePath = isAbsolute(args.filePath)
-      ? args.filePath
-      : resolve(ctx.projectRoot, args.filePath);
+    const filePath = resolve(ctx.projectRoot, args.filePath);
 
     // Security: Validate path is within project root
     const validation = validatePathWithinProject(filePath, ctx.projectRoot);

@@ -91,6 +91,18 @@ proyecto**
 (comprueba que el relativo no empiece por `..` ni sea absoluto). Toda tool que reciba una ruta
 del LLM debe pasar por ella: es la defensa contra path traversal inducido por prompt.
 
+Lo comprueba dos veces: con la ruta tal como se escribe y con el sitio **al que lleva**, siguiendo
+los enlaces simbólicos (`realTarget`, en `path-check.ts`). Git guarda los enlaces, así que un repo
+clonado puede traer uno hacia la carpeta de claves SSH del usuario.
+
+- Un enlace que se queda dentro del proyecto funciona; uno que sale se deniega al leer y al escribir.
+- Un enlace **roto** se deniega: escribir en él crearía el fichero en el sitio al que apunta.
+- La tool debe abrir la misma ruta que valida. Se construye con `resolve(ctx.projectRoot, ruta)`,
+  también si es absoluta: con `enlace/../x` sin normalizar, el sistema abre otra cosa.
+- `goal/autonomous-policy.ts` usa el mismo `realTarget`. La extensión tiene su propia versión en
+  `vscode/src/tool-executor.ts`, porque `core` no hace I/O: **un cambio aquí se repite allí**.
+- No cubre `bash` ni `git`, que no pasan por esta validación.
+
 ## Truncado
 
 La salida se trunca siempre, por longitud de línea y por bytes totales. Ninguna tool debe

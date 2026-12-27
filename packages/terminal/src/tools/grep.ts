@@ -11,7 +11,7 @@
 
 import { execFileSync } from "child_process";
 import { readFileSync, readdirSync, statSync } from "fs";
-import { resolve, isAbsolute, join, relative } from "path";
+import { resolve, join, relative } from "path";
 import { z } from "zod";
 import { defineTool, validatePathWithinProject } from "./index.js";
 import { unreadablePathReason } from "./path-check.js";
@@ -142,9 +142,7 @@ export const grepTool = defineTool("grep", {
   }),
   async execute(args, ctx) {
     const searchPath = args.path
-      ? isAbsolute(args.path)
-        ? args.path
-        : resolve(ctx.projectRoot, args.path)
+      ? resolve(ctx.projectRoot, args.path)
       : ctx.projectRoot;
 
     // Security: Validate path is within project root

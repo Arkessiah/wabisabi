@@ -6,7 +6,7 @@
  */
 
 import { statSync } from "fs";
-import { resolve, isAbsolute } from "path";
+import { resolve } from "path";
 import { Glob } from "bun";
 import { z } from "zod";
 import { defineTool, validatePathWithinProject } from "./index.js";
@@ -47,9 +47,7 @@ export const globTool = defineTool("glob", {
   }),
   async execute(args, ctx) {
     const searchPath = args.path
-      ? isAbsolute(args.path)
-        ? args.path
-        : resolve(ctx.projectRoot, args.path)
+      ? resolve(ctx.projectRoot, args.path)
       : ctx.projectRoot;
 
     // Security: Validate path is within project root

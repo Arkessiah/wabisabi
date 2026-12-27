@@ -53,6 +53,7 @@ const MAX_LINE_LENGTH = 2000;
 // ── Security: Path Traversal Prevention ───────────────────────
 
 import { normalize, relative, isAbsolute as isAbsolutePath } from "path";
+import { realTarget } from "./path-check.js";
 
 /**
  * Validates that a resolved path is within the project root.
@@ -79,6 +80,15 @@ export function validatePathWithinProject(
       return {
         valid: false,
         error: `Access denied: path is outside project root (${projectRoot})`,
+      };
+    }
+
+    // Again after following symlinks: a cloned repository can bring one that points anywhere.
+    const realRel = relative(realTarget(normalizedRoot), realTarget(normalizedPath));
+    if (realRel.split(/[\\/]/)[0] === ".." || isAbsolutePath(realRel)) {
+      return {
+        valid: false,
+        error: `Access denied: path is a symlink that leads outside project root (${projectRoot})`,
       };
     }
 

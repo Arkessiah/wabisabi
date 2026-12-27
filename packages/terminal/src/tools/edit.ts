@@ -5,7 +5,7 @@
  */
 
 import { readFileSync, writeFileSync, existsSync } from "fs";
-import { resolve, isAbsolute } from "path";
+import { resolve } from "path";
 import { z } from "zod";
 import { defineTool, validatePathWithinProject } from "./index.js";
 import { generateDiff } from "./diff.js";
@@ -183,9 +183,7 @@ export const editTool = defineTool("edit", {
       .describe("Replace all occurrences (default: false)"),
   }),
   async execute(args, ctx) {
-    const filePath = isAbsolute(args.filePath)
-      ? args.filePath
-      : resolve(ctx.projectRoot, args.filePath);
+    const filePath = resolve(ctx.projectRoot, args.filePath);
 
     // Security: Validate path is within project root
     const validation = validatePathWithinProject(filePath, ctx.projectRoot);

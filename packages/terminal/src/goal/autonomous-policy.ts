@@ -6,8 +6,8 @@
  * name a tool it only knows from training.
  */
 
-import { existsSync, realpathSync } from "fs";
-import { dirname, isAbsolute, join, relative, resolve } from "path";
+import { isAbsolute, relative, resolve } from "path";
+import { realTarget } from "../tools/path-check.js";
 
 export type AutonomousToolPolicy = "read-only" | "inherit";
 
@@ -80,13 +80,6 @@ function gitArgsProblem(sub: string, raw: unknown): string | null {
   return null;
 }
 
-/** Follow symlinks up to the deepest part that exists, so a link cannot point out. */
-function realTarget(path: string): string {
-  let existing = path;
-  while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
-  return join(realpathSync(existing), relative(existing, path));
-}
-
 /**
  * Whether an unattended write may land on `filePath`.
  *
@@ -98,7 +91,7 @@ function writeProblem(filePath: unknown, root: string): string | null {
   if (typeof filePath !== "string" || filePath === "") return "falta la ruta del fichero";
   let rel: string;
   try {
-    rel = relative(realpathSync(root), realTarget(resolve(root, filePath)));
+    rel = relative(realTarget(root), realTarget(resolve(root, filePath)));
   } catch {
     return `no se puede comprobar la ruta "${filePath}"`;
   }

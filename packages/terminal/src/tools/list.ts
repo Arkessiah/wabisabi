@@ -5,7 +5,7 @@
  */
 
 import { readdirSync, statSync } from "fs";
-import { resolve, isAbsolute, join, basename } from "path";
+import { resolve, join, basename } from "path";
 import { z } from "zod";
 import { defineTool, validatePathWithinProject } from "./index.js";
 import { unreadablePathReason } from "./path-check.js";
@@ -107,9 +107,7 @@ export const listTool = defineTool("list", {
   }),
   async execute(args, ctx) {
     const dirPath = args.path
-      ? isAbsolute(args.path)
-        ? args.path
-        : resolve(ctx.projectRoot, args.path)
+      ? resolve(ctx.projectRoot, args.path)
       : ctx.projectRoot;
 
     // Security: Validate path is within project root
