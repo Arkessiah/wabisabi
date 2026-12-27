@@ -20,7 +20,21 @@ PKG="${1:-packages/terminal}"
 
 cd "$ROOT/$PKG" || exit 1
 
-errors=$(bunx tsc --noEmit -p tsconfig.json 2>&1 | grep -E "error TS" | grep -v "__tests__" | wc -l | tr -d ' ')
+# `bun x` y no `bunx`: hay instalaciones de bun sin el enlace `bunx`.
+output=$(bun x tsc --noEmit -p tsconfig.json 2>&1)
+status=$?
+
+# Si tsc no arranca o no puede leer el proyecto, cero errores no significa nada:
+# contarlo como limpio dejaria pasar cualquier cosa. Los errores de codigo llevan
+# ruta delante; los de configuracion empiezan por "error TS" o citan tsconfig.json.
+if grep -qE "^error TS|^tsconfig[^ ]*\.json.*error TS" <<< "$output" ||
+   { [ "$status" -ne 0 ] && ! grep -qE "error TS" <<< "$output"; }; then
+  echo "FALLO: tsc no ha podido comprobar los tipos (codigo $status)."
+  head -20 <<< "$output"
+  exit 1
+fi
+
+errors=$(grep -E "error TS" <<< "$output" | grep -vc "__tests__")
 budget=$(tr -d '[:space:]' < "$BUDGET_FILE" 2>/dev/null || echo 0)
 
 echo "Errores de tipos en produccion ($PKG): $errors"
@@ -31,7 +45,7 @@ if [ "$errors" -gt "$budget" ]; then
   echo "FALLO: la deuda de tipos ha SUBIDO en $((errors - budget))."
   echo "Arregla lo que has introducido, o justifica subir el presupuesto en TYPE_BUDGET."
   echo ""
-  bunx tsc --noEmit -p tsconfig.json 2>&1 | grep -E "error TS" | grep -v "__tests__" | head -20
+  grep -E "error TS" <<< "$output" | grep -v "__tests__" | head -20
   exit 1
 fi
 
