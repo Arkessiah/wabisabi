@@ -17,7 +17,7 @@ import {
   type StreamResult,
   type TokenUsage,
 } from "../clients/api-client.js";
-import { toolRegistry, type ToolSpec } from "../tools/index.js";
+import { toolRegistry, truncateOutput, type ToolSpec } from "../tools/index.js";
 import { projectContext } from "../context/index.js";
 import { stackTechnologies } from "../context/detector.js";
 import { sessionManager } from "../session/index.js";
@@ -233,7 +233,7 @@ export abstract class BaseAgent {
             "  /status           Show current status\n" +
             "  /tools            List available tools\n" +
             "  /skills           List project skills\n" +
-            "  /goal [texto]     Set/see the session goal (pause|resume|clear)\n" +
+            "  /goal [texto]     Set/see the session goal (pause|resume|clear|diff|apply|discard)\n" +
             "  /approve          Toggle auto-approve for tools\n" +
             "  /compact          Smart compact conversation history\n" +
             "  /export [file]    Export conversation to markdown\n" +
@@ -373,9 +373,57 @@ export abstract class BaseAgent {
           let out = chalk.bold("\n  Objetivo\n");
           out += `  ${describeGoal(goal)}\n`;
           if (goal.note) out += chalk.dim(`  Auditor: ${goal.note}\n`);
-          out += chalk.dim("\n  /goal pause | /goal resume | /goal clear\n");
+          out += chalk.dim("\n  /goal pause | resume | clear | diff | apply | discard\n");
           this.io.writeOutput(out);
           return true;
+        }
+
+        const review = await import("../goal/review.js");
+        const existing = store.get(current.id);
+
+        // Only as a lone word: "/goal apply the new styles" is an objective.
+        if (parts.length === 2 && (sub === "diff" || sub === "apply" || sub === "discard")) {
+          if (!existing) {
+            this.io.writeOutput(chalk.yellow("\n  Esta sesion no tiene objetivo.\n"));
+            return true;
+          }
+          const target = { goal: existing, projectRoot: current.projectRoot };
+          if (sub === "diff") {
+            const res = await review.goalChanges(target);
+            this.io.writeOutput(
+              res.ok
+                ? `\n${review.describeChanges(res.changes)}\n\n${truncateOutput(res.changes.diff).content}\n`
+                : chalk.yellow(`\n  ${res.error}\n`),
+            );
+            return true;
+          }
+          if (sub === "apply") {
+            const res = await review.applyGoal(target);
+            this.io.writeOutput(
+              res.ok
+                ? chalk.green(`\n  ${review.describeApplied(res.files, res.keptWorktree)}\n`)
+                : chalk.yellow(`\n  ${res.error}\n`),
+            );
+            return true;
+          }
+          if (!(await this.io.confirm("Borrar todo lo que hizo este objetivo?"))) {
+            this.io.writeOutput(chalk.dim("\n  No se ha borrado nada.\n"));
+            return true;
+          }
+          const res = await review.discardGoal(target);
+          this.io.writeOutput(
+            res.ok ? chalk.green("\n  Trabajo del objetivo descartado.\n") : chalk.yellow(`\n  ${res.error}\n`),
+          );
+          return true;
+        }
+
+        // Replacing or clearing the record would leave its work unreachable.
+        if (existing && sub !== "pause" && sub !== "resume") {
+          const pending = await review.unreviewedWork({ goal: existing, projectRoot: current.projectRoot });
+          if (pending) {
+            this.io.writeOutput(chalk.yellow(`\n  ${pending}\n`));
+            return true;
+          }
         }
 
         if (sub === "pause" || sub === "resume" || sub === "clear") {

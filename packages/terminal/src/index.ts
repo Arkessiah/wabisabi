@@ -912,10 +912,11 @@ program
 
 program
   .command("goal [action] [text...]")
-  .description("🎯 Session goals: list, show, set, pause, resume, clear")
+  .description("🎯 Session goals: list, show, set, pause, resume, clear, diff, apply, discard")
   .option("-s, --session <id>", "Target session (defaults to the most recent)")
   .option("-b, --budget <tokens>", "Token budget for the goal")
-  .action(async (action: string = "list", text: string[] = [], options: { session?: string; budget?: string }) => {
+  .option("-y, --yes", "Skip the confirmation of discard")
+  .action(async (action: string = "list", text: string[] = [], options: { session?: string; budget?: string; yes?: boolean }) => {
     const { GoalStore } = await import("./goal/store.js");
     const { createGoal, pauseGoal, resumeGoalAction, clearGoal, describeGoal } =
       await import("./goal/actions.js");
@@ -951,6 +952,54 @@ program
       console.log(goal ? `🎯 ${describeGoal(goal)}` : "🎯 Esa sesion no tiene objetivo.");
       if (goal?.note) console.log(`   Auditor: ${goal.note}`);
       return;
+    }
+
+    if (["diff", "apply", "discard", "set", "clear"].includes(action)) {
+      const review = await import("./goal/review.js");
+      const goal = store.get(sessionId);
+      const owner = await storage.load(sessionId);
+      const fail = (message: string) => {
+        console.error(`❌ ${message}`);
+        process.exitCode = 1;
+      };
+
+      if (action === "set" || action === "clear") {
+        // Replacing the record would leave the previous goal's work unreachable.
+        const pending = goal && owner && (await review.unreviewedWork({ goal, projectRoot: owner.projectRoot }));
+        if (pending) return fail(pending);
+      } else {
+        if (!goal) return fail("Esa sesion no tiene objetivo.");
+        if (!owner) return fail(`La sesion ${sessionId} no existe.`);
+        const target = { goal, projectRoot: owner.projectRoot };
+
+        if (action === "diff") {
+          const res = await review.goalChanges(target);
+          if (!res.ok) return fail(res.error);
+          // The summary goes to stderr so `goal diff > x.patch` is a clean patch.
+          console.error(review.describeChanges(res.changes));
+          process.stdout.write(res.changes.diff);
+          return;
+        }
+
+        if (action === "apply") {
+          const res = await review.applyGoal(target);
+          if (!res.ok) return fail(res.error);
+          console.log(`🎯 ${review.describeApplied(res.files, res.keptWorktree)}`);
+          return;
+        }
+
+        if (!options.yes) {
+          if (!process.stdin.isTTY) return fail("Descartar borra el trabajo del objetivo; sin terminal hace falta --yes.");
+          const { askConfirm } = await import("./wizard/prompts.js");
+          if (!(await askConfirm(`Borrar todo lo que hizo "${goal.objective.slice(0, 60)}"?`, false))) {
+            return fail("No se ha borrado nada.");
+          }
+        }
+        const res = await review.discardGoal(target);
+        if (!res.ok) return fail(res.error);
+        console.log("🎯 Trabajo del objetivo descartado.");
+        return;
+      }
     }
 
     if (action === "set") {
@@ -991,7 +1040,7 @@ program
       return;
     }
 
-    console.error(`❌ Accion desconocida: ${action}. Usa list|show|set|pause|resume|clear.`);
+    console.error(`❌ Accion desconocida: ${action}. Usa list|show|set|pause|resume|clear|diff|apply|discard.`);
     process.exitCode = 1;
   });
 
