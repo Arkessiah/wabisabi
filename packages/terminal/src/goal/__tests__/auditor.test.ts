@@ -89,6 +89,25 @@ describe("evidencia del repositorio", () => {
     expect(p.length).toBeLessThan(6_000);
   });
 
+  test("con cambios escritos, no exige pruebas que el agente tiene prohibido ejecutar", () => {
+    const p = buildAuditPrompt("x", "y", { files: ["M a.js"], diff: "+1" });
+    expect(p).toContain("no puede ejecutar comandos ni tests");
+    expect(p).toContain('Si "falta" no esta vacio, no lo completes');
+  });
+
+  test("con cambios escritos, lo que falta se pide antes que el veredicto", () => {
+    const p = buildAuditPrompt("x", "y", { files: ["M a.js"], diff: "+1" });
+    expect(p.indexOf('"falta"')).toBeGreaterThan(-1);
+    expect(p.indexOf('"falta"')).toBeLessThan(p.indexOf('"verdict"'));
+  });
+
+  test("sin cambios escritos se mantiene la regla estricta", () => {
+    for (const p of [buildAuditPrompt("x", "y", { files: [], diff: "" }), buildAuditPrompt("x", "y")]) {
+      expect(p).toContain("Ante la duda, continue. No completes por optimismo");
+      expect(p).not.toContain("aunque nadie lo haya ejecutado");
+    }
+  });
+
   test("la evidencia se declara mas fiable que lo que diga el agente", () => {
     const p = buildAuditPrompt("x", "y", { files: [], diff: "" });
     expect(p).toContain("mas fiable que lo que el agente diga de si mismo");
