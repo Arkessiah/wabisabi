@@ -72,12 +72,48 @@ const DANGEROUS_COMMAND = /\b(rm\s+-rf|dd\s+|mkfs|format|drop\s+|delete\s+from)\
 
 // ── Path security ────────────────────────────────────────────────
 
+function isInside(target: string, root: string): boolean {
+  // Not startsWith: "/repo-other" starts with "/repo" and is a different folder.
+  const rel = path.relative(root, target);
+  return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+function isSymlink(target: string): boolean {
+  try {
+    return fs.lstatSync(target).isSymbolicLink();
+  } catch (err: any) {
+    if (err.code === "ENOENT" || err.code === "ENOTDIR") return false;
+    throw err;
+  }
+}
+
+/**
+ * Where a path really leads; it need not exist yet. Throws on a broken link:
+ * writing to one creates the file wherever it points. Same rule as the CLI
+ * (`tools/path-check.ts`).
+ */
+function realTarget(target: string): string {
+  const parent = path.dirname(target);
+  if (parent === target) return target;
+  return isSymlink(target) ? fs.realpathSync(target) : path.join(realTarget(parent), path.basename(target));
+}
+
+function leadsInside(target: string, root: string): boolean {
+  try {
+    return isInside(realTarget(target), realTarget(root));
+  } catch {
+    return false;
+  }
+}
+
 function validatePath(filePath: string, workspaceRoot: string): string {
   const resolved = path.resolve(workspaceRoot, filePath);
-  // Not startsWith: "/repo-other" starts with "/repo" and is a different folder.
-  const rel = path.relative(workspaceRoot, resolved);
-  if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+  if (!isInside(resolved, workspaceRoot)) {
     throw new Error(`Path outside workspace: ${filePath}`);
+  }
+  // A cloned repository can bring a symlink that points anywhere.
+  if (!leadsInside(resolved, workspaceRoot)) {
+    throw new Error(`Path outside workspace (symlink): ${filePath}`);
   }
   return resolved;
 }
@@ -216,6 +252,7 @@ export class ToolExecutor {
         if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
         const full = path.join(d, entry.name);
         if (entry.isDirectory()) { walk(full); continue; }
+        if (!entry.isFile()) continue; // like rg: symlinks are not followed
         try {
           const content = fs.readFileSync(full, "utf-8");
           content.split("\n").forEach((line, i) => {

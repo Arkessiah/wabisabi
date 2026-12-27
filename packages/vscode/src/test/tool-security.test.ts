@@ -73,3 +73,67 @@ describe("paths stay inside the workspace", () => {
     assert.match(await run("read", { filePath: path.join(workspace, "a.txt") }), /hola/);
   });
 });
+
+// Git stores symlinks, so a cloned repo can bring one that points at ~/.ssh.
+describe.skipIf(process.platform === "win32")("symlinks cannot leave the workspace", () => {
+  let asked = 0;
+  const runAllowed = async (tool: string, args: object) => {
+    asked = 0;
+    const confirm = async () => { asked++; return "once" as const; };
+    return (await new ToolExecutor(workspace, { permissions: () => ({}), confirm }).execute(tool, JSON.stringify(args), "build")).output;
+  };
+  const neighbour = () => fs.readFileSync(path.join(base, "repo-vecino", "x.txt"), "utf-8");
+
+  beforeEach(() => {
+    fs.symlinkSync(path.join(base, "repo-vecino"), path.join(workspace, "carpeta"));
+    fs.symlinkSync(path.join(base, "repo-vecino", "x.txt"), path.join(workspace, "fichero.txt"));
+    fs.symlinkSync(path.join(base, "repo-vecino", "nuevo.txt"), path.join(workspace, "roto.txt"));
+  });
+
+  it("nothing is read or listed through them", async () => {
+    for (const filePath of ["carpeta/x.txt", "fichero.txt"]) {
+      assert.match(await run("read", { filePath }), /outside workspace/);
+    }
+    for (const tool of ["grep", "glob", "list"]) {
+      assert.match(await run(tool, { pattern: "clave", path: "carpeta" }), /outside workspace/);
+    }
+  });
+
+  it("a search from the root skips them, with rg and without it", async () => {
+    assert.equal(await run("grep", { pattern: "clave" }), "No matches");
+    const PATH = process.env.PATH;
+    process.env.PATH = "";
+    try {
+      assert.equal(await run("grep", { pattern: "clave" }), "No matches");
+      assert.match(await run("grep", { pattern: "mundo" }), /a\.txt/);
+    } finally {
+      process.env.PATH = PATH;
+    }
+  });
+
+  it("nothing is written through them, and the user is not even asked", async () => {
+    for (const [tool, args] of [
+      ["write", { filePath: "carpeta/x.txt", content: "pisado" }],
+      ["write", { filePath: "fichero.txt", content: "pisado" }],
+      ["write", { filePath: "roto.txt", content: "pisado" }],
+      ["edit", { filePath: "carpeta/x.txt", search: "clave", replace: "pisado" }],
+    ] as const) {
+      assert.match(await runAllowed(tool, args), /outside workspace/);
+      assert.equal(asked, 0);
+    }
+    assert.equal(neighbour(), "clave=ficticia\n");
+    assert.equal(fs.existsSync(path.join(base, "repo-vecino", "nuevo.txt")), false);
+  });
+
+  it("a link that stays inside, and a workspace opened through a link, still work", async () => {
+    fs.mkdirSync(path.join(workspace, "src"));
+    fs.symlinkSync(path.join(workspace, "src"), path.join(workspace, "alias"));
+    await runAllowed("write", { filePath: "alias/b.txt", content: "b" });
+    assert.equal(fs.readFileSync(path.join(workspace, "src", "b.txt"), "utf-8"), "b");
+    fs.symlinkSync(workspace, path.join(base, "acceso"));
+    workspace = path.join(base, "acceso");
+    assert.match(await run("read", { filePath: "a.txt" }), /hola/);
+    await runAllowed("write", { filePath: "nueva/carpeta/c.txt", content: "c" });
+    assert.equal(fs.readFileSync(path.join(base, "repo", "nueva", "carpeta", "c.txt"), "utf-8"), "c");
+  });
+});
