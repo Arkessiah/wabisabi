@@ -38,20 +38,12 @@ Substratum (defaults to `https://api.substratum.dev`; override with
 
 ## Install — VS Code extension
 
-### From the marketplace
-
-```bash
-code --install-extension wabisabi.wabisabi-ai
-```
-
-### From a release (.vsix sideload)
-
-1. Grab `wabisabi-ai.vsix` from the latest
-   [release](https://github.com/Arkessiah/wabisabi/releases).
-2. In VS Code: Extensions panel → `...` menu → **Install from VSIX…**
-3. Pick the downloaded file.
+The extension is not on the VS Code Marketplace and there is no published
+release yet, so build it from source.
 
 ### Build locally from source
+
+From the root of the repo:
 
 ```bash
 bun install
