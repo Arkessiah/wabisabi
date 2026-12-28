@@ -54,8 +54,10 @@ code --install-extension wabisabi.wabisabi-ai
 ### Build locally from source
 
 ```bash
-cd packages/vscode
 bun install
+cd packages/core
+bun run build          # the extension bundles it
+cd ../vscode
 bun run package        # produces wabisabi-ai.vsix
 code --install-extension wabisabi-ai.vsix
 ```
