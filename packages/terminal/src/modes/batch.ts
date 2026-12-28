@@ -8,6 +8,7 @@
 import { ApiClient, type CLIOptions, type ChatMessage } from "../clients/api-client.js";
 import { toolRegistry, type ToolSpec } from "../tools/index.js";
 import { projectContext } from "../context/index.js";
+import { unlistedToolProblem } from "../agents/tool-gate.js";
 import { readFileSync } from "fs";
 
 interface BatchTask {
@@ -75,9 +76,13 @@ export async function batchMode(
             args = {};
           }
 
-          const toolResult = await toolRegistry.execute(call.function.name, args, {
-            projectRoot: projectContext.getProjectRoot(),
-          });
+          // Only the list: whoever wrote the task and put `git` in it meant all of git.
+          const problem = unlistedToolProblem(toolIds, call.function.name);
+          const toolResult = problem
+            ? { title: "Denied", output: `Tool call denied: ${problem}` }
+            : await toolRegistry.execute(call.function.name, args, {
+                projectRoot: projectContext.getProjectRoot(),
+              });
 
           messages.push({
             role: "tool",

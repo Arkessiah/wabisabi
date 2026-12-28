@@ -123,7 +123,9 @@ permitido): `status`, `diff`, `log`, `show` y listar ramas y remotos.
 
 `ToolRegistry.execute` ejecuta cualquier tool registrada, se le haya ofrecido o no al modelo, y un
 modelo puede nombrar una que no se le ofreció. La lista de cada agente la hace cumplir
-`agents/tool-gate.ts`, en el chat y en `collab`. `batch` y `stream` no pasan por ahí.
+`agents/tool-gate.ts`, en el chat, en `collab` y en `batch` (el campo `tools` de cada tarea; sin él,
+`read`, `write`, `edit`, `bash`, `grep`, `glob` y `list`). En `batch`, `git` no se limita a consultas: la lista la
+escribe quien prepara la tarea. `stream` no pasa por ahí.
 
 Cambiar de agente con Tab o con la paleta cambia también sus tools y su prompt, y conserva la
 conversación (`followSelectedAgent`, en `agents/base-agent.ts`). Se aplica con el siguiente mensaje;

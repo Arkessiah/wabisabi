@@ -16,6 +16,12 @@ export function isReadOnlyAgent(toolIds: string[]): boolean {
   return !toolIds.some((id) => MUTATING_TOOLS.has(id));
 }
 
+/** Why a tool outside the given list may not run, in words for the model, or null. */
+export function unlistedToolProblem(toolIds: string[], name: string): string | null {
+  if (toolIds.includes(name)) return null;
+  return `la herramienta "${name}" no esta disponible aqui; tienes: ${toolIds.join(", ") || "ninguna"}`;
+}
+
 /** Why this agent may not make this call, in words for the model, or null. */
 export function agentCallProblem(
   toolIds: string[],
@@ -23,9 +29,7 @@ export function agentCallProblem(
   args: Record<string, unknown>,
 ): string | null {
   const readOnly = isReadOnlyAgent(toolIds);
-  let problem: string | null = null;
-  if (!toolIds.includes(name)) problem = `la herramienta "${name}" no esta disponible en este agente; tienes: ${toolIds.join(", ")}`;
-  else if (name === "git" && readOnly) problem = readOnlyGitProblem(args);
+  const problem = unlistedToolProblem(toolIds, name) ?? (name === "git" && readOnly ? readOnlyGitProblem(args) : null);
   if (!problem || !readOnly) return problem;
   return `${problem}. Este agente es de solo lectura: si hace falta, pide al usuario que pase a BUILD`;
 }
