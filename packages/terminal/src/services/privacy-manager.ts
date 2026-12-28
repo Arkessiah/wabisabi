@@ -11,6 +11,15 @@ export enum PrivacyLevel {
   LEVEL_4_FULL_REMOTE = "LEVEL_4_FULL_REMOTE",
 }
 
+/** The names used in the config file and on the command line. */
+export const PRIVACY_LEVEL_BY_NAME = {
+  local: PrivacyLevel.LEVEL_1_LOCAL_ONLY,
+  hybrid: PrivacyLevel.LEVEL_2_HYBRID,
+  semi: PrivacyLevel.LEVEL_3_SEMI_REMOTE,
+  full: PrivacyLevel.LEVEL_4_FULL_REMOTE,
+} as const;
+export type PrivacyName = keyof typeof PRIVACY_LEVEL_BY_NAME;
+
 export interface PrivacyConfig {
   level: PrivacyLevel;
   allowNetwork: boolean;
@@ -92,9 +101,9 @@ export class PrivacyManager {
   /**
    * 🔄 Change privacy level
    */
-  setLevel(level: PrivacyLevel): void {
+  setLevel(level: PrivacyLevel, options: { quiet?: boolean } = {}): void {
     this.config = { ...PRIVACY_CONFIGS[level] };
-    console.log(`🔒 Privacy level set to: ${level}`);
+    if (!options.quiet) console.log(`🔒 Privacy level set to: ${level}`);
   }
 
   /**

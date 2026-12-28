@@ -4,7 +4,7 @@
  * Handles global (~/.wabisabi/config.jsonc) and project-level (.wabisabi/config.jsonc) config.
  */
 
-import { readFileSync, mkdirSync, existsSync } from "fs";
+import { readFileSync, mkdirSync, existsSync, statSync } from "fs";
 import { join, dirname } from "path";
 import { homedir } from "os";
 import { atomicWriteFileSync } from "../utils/atomic-write.js";
@@ -148,6 +148,43 @@ export class ConfigManager {
     return null;
   }
 
+  /** Project whose config is loaded, if any. */
+  getProjectDir(): string | null {
+    return this.projectDir;
+  }
+
+  /**
+   * The `privacy` value as written in the file, without loading it. Read raw on
+   * purpose: an invalid setting elsewhere in the file discards the whole config,
+   * and that must not turn "local" off.
+   */
+  readPrivacy(scope: "global" | "project", dir = this.projectDir): unknown {
+    if (scope === "project" && !dir) return undefined;
+    const data = readJsonc(scope === "global" ? this.getGlobalConfigPath() : this.getProjectConfigPath(dir!));
+    return data && typeof data === "object" ? (data as Record<string, unknown>).privacy : undefined;
+  }
+
+  /**
+   * Save the privacy level for every project. Returns false when it could not be
+   * saved, unlike `save`: the user must not believe "local" is on when it is not.
+   */
+  setGlobalPrivacy(level: GlobalConfig["privacy"]): boolean {
+    const path = this.getGlobalConfigPath();
+    const data = readJsonc(path);
+    // Unreadable: rewriting it would lose whatever the user had there.
+    if (data === null && existsSync(path)) return false;
+    try {
+      mkdirSync(dirname(path), { recursive: true });
+      // The file may hold an API key, and an atomic write replaces it: keep its mode.
+      const mode = existsSync(path) ? statSync(path).mode & 0o777 : 0o600;
+      atomicWriteFileSync(path, JSON.stringify({ ...(data as object | null), privacy: level }, null, 2), { mode });
+    } catch {
+      return false;
+    }
+    this.globalConfig.privacy = level;
+    return this.readPrivacy("global") === level;
+  }
+
   getMerged(): MergedConfig {
     if (!this.projectConfig) return { ...this.globalConfig };
     const merged = { ...this.globalConfig };
@@ -165,6 +202,9 @@ export class ConfigManager {
         const path = this.getGlobalConfigPath();
         mkdirSync(dirname(path), { recursive: true });
         // Security (BAJA-4): Atomic write prevents corruption from crashes mid-write
+        // A session opened before `privacy --set local` still holds the old level:
+        // saving some other setting must not switch it off.
+        if (this.readPrivacy("global") === "local") this.globalConfig.privacy = "local";
         atomicWriteFileSync(path, JSON.stringify(this.globalConfig, null, 2));
       } else if (scope === "project" && this.projectDir) {
         const path = this.getProjectConfigPath(this.projectDir);

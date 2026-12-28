@@ -10,6 +10,7 @@ import chalk from "chalk";
 import { authManager } from "../auth/index.js";
 import { configManager } from "../config/index.js";
 import { resolveSubstratumUrl } from "../onboarding.js";
+import { isLocalOnly, PrivacyBlockedError } from "../services/privacy-gate.js";
 
 export interface OracleUsage {
   prompt_tokens: number;
@@ -115,6 +116,10 @@ export async function askOracle(
   opts: AskOracleOptions = {},
   onEvent?: (e: OracleEvent) => void,
 ): Promise<OracleAnswer> {
+  if (isLocalOnly()) {
+    throw new OracleError(new PrivacyBlockedError("the Oracle cannot be asked: it runs on Substratum").message);
+  }
+
   const controller = new AbortController();
   opts.signal?.addEventListener("abort", () => controller.abort(), { once: true });
 

@@ -7,6 +7,7 @@
 
 import { AgentType, AGENTS, agentSwitcher } from "./agent-switcher.js";
 import { PrivacyLevel, privacyManager } from "./privacy-manager.js";
+import { isLocalOnly } from "./privacy-gate.js";
 import {
   THINKING_HATS,
   TECHNICAL_PROFILES,
@@ -231,7 +232,7 @@ export class MenuSystem {
       {
         id: "privacy-local",
         label: "(•) LOCAL ONLY",
-        description: "100% offline, no network access",
+        description: "Models only on Ollama",
         shortcut: "1",
         checked: true,
         category: "privacy",
@@ -409,7 +410,8 @@ export class MenuSystem {
 
   private refreshItems(): void {
     // Update privacy checked states
-    const privacyLevel = privacyManager.getLevel();
+    // What applies, not only what was picked here: the config can also say "local".
+    const privacyLevel = isLocalOnly() ? PrivacyLevel.LEVEL_1_LOCAL_ONLY : privacyManager.getLevel();
     this.items.find((i) => i.id === "privacy-local")!.checked =
       privacyLevel === PrivacyLevel.LEVEL_1_LOCAL_ONLY;
     this.items.find((i) => i.id === "privacy-hybrid")!.checked =

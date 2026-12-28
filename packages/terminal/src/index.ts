@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import {
   agentSwitcher,
   AGENTS,
@@ -14,6 +14,8 @@ import {
 } from "./services/index.js";
 import type { CLIOptions, ContributeRequest } from "./clients/api-client.js";
 import { DEFAULT_TEMPERATURE } from "./config/schema.js";
+import { isLocalOnly, PrivacyBlockedError } from "./services/privacy-gate.js";
+import { PRIVACY_LEVEL_BY_NAME, PrivacyLevel, type PrivacyName } from "./services/privacy-manager.js";
 import type { AccountSources } from "./wizard/account-wizard.js";
 import chalk from "chalk";
 
@@ -79,15 +81,28 @@ program
   .option("--model <name>", "Model to use (default: the config's model, else llama3.2)")
   .option("--provider <type>", "Force provider: substratum or ollama")
   .option("--api-key <key>", "[DEPRECATED] API key - use WABISABI_API_KEY env var instead")
-  .option(
-    "--privacy <level>",
-    "Privacy level (local, hybrid, semi, full)",
-    "hybrid",
+  .addOption(
+    // A mistyped "local" must stop here, not run as "hybrid".
+    new Option("--privacy <level>", "Privacy level; local: models only on Ollama")
+      .choices(Object.keys(PRIVACY_LEVEL_BY_NAME))
+      .default("hybrid"),
   )
   .option("--allow-file-read", "Allow file read skill", false)
   .option("--allow-file-write", "Allow file write skill", false)
   .option("--allow-system-commands", "Allow bash skill", false)
-  .option("--no-tui", "Disable TUI mode (use legacy readline interface)");
+  .option("--no-tui", "Disable TUI mode (use legacy readline interface)")
+  .hook("preAction", () => {
+    if (program.getOptionValueSource("privacy") !== "cli") return;
+    privacyManager.setLevel(PRIVACY_LEVEL_BY_NAME[program.opts().privacy as PrivacyName], { quiet: true });
+  });
+
+/** The level that applies, for commands that show it: the config counts, not only this process. */
+function loadEffectivePrivacy(): void {
+  if (isLocalOnly()) privacyManager.setLevel(PrivacyLevel.LEVEL_1_LOCAL_ONLY, { quiet: true });
+  else if (program.getOptionValueSource("privacy") !== "cli") {
+    privacyManager.setLevel(PRIVACY_LEVEL_BY_NAME[configManager.getMerged().privacy], { quiet: true });
+  }
+}
 
 // ═══════════════════════════════════════════════════════════════
 // INTERACTIVE MODE
@@ -182,7 +197,13 @@ program
   .description("🌊 Start streaming mode")
   .action(async () => {
     const opts = resolveOptions(program.opts() as CLIOptions);
-    await import("./modes/streaming.js").then((m) => m.streamingMode(opts));
+    try {
+      await import("./modes/streaming.js").then((m) => m.streamingMode(opts));
+    } catch (error) {
+      if (!(error instanceof PrivacyBlockedError)) throw error;
+      console.error(`❌ ${error.message}`);
+      process.exit(1);
+    }
   });
 
 // ═══════════════════════════════════════════════════════════════
@@ -340,6 +361,25 @@ program
       audit?: boolean;
       report?: boolean;
     }) => {
+      if (options.set) {
+        if (!Object.hasOwn(PRIVACY_LEVEL_BY_NAME, options.set)) {
+          console.error(`❌ Unknown privacy level: ${options.set}`);
+          console.log("Options: local, hybrid, semi, full");
+          process.exit(1);
+        }
+        const name = options.set as PrivacyName;
+        if (!configManager.setGlobalPrivacy(name)) {
+          console.error(`❌ Could not save the privacy level in ${configManager.getGlobalConfigPath()}. Nothing changed.`);
+          process.exit(1);
+        }
+        console.log(`🔒 Privacy level saved: ${name}`);
+        if (name !== "local" && isLocalOnly()) {
+          console.log('   This project still asks for "local" in .wabisabi/config.jsonc, and the strictest level wins.');
+        }
+      }
+
+      loadEffectivePrivacy();
+
       if (options.show) {
         console.log(`\n🔒 Privacy Level: ${privacyManager.formatDisplay()}`);
         const config = privacyManager.getConfig();
@@ -350,23 +390,6 @@ program
           `  External Skills: ${config.allowExternalSkills ? "✓" : "✗"}`,
         );
         console.log(`  Telemetry: ${config.allowTelemetry ? "✓" : "✗"}`);
-      }
-
-      if (options.set) {
-        const { PrivacyLevel } = await import("./services/privacy-manager.js");
-        const levelMap: Record<string, any> = {
-          local: PrivacyLevel.LEVEL_1_LOCAL_ONLY,
-          hybrid: PrivacyLevel.LEVEL_2_HYBRID,
-          semi: PrivacyLevel.LEVEL_3_SEMI_REMOTE,
-          full: PrivacyLevel.LEVEL_4_FULL_REMOTE,
-        };
-        const level = levelMap[options.set];
-        if (level) {
-          privacyManager.setLevel(level);
-        } else {
-          console.error(`❌ Unknown privacy level: ${options.set}`);
-          console.log("Options: local, hybrid, semi, full");
-        }
       }
 
       if (options.audit) {
@@ -836,6 +859,7 @@ program
   .description("ℹ️ Show system information")
   .action(() => {
     const opts = resolveOptions(program.opts() as CLIOptions);
+    loadEffectivePrivacy();
     const providers = opts.providers || configManager.getProviders();
     const ollamaMode = providers.ollama.mode;
     const ollamaNodes = providers.ollama.nodes.length;

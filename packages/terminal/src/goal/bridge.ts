@@ -140,8 +140,13 @@ export function createAgentBridge(options: BridgeOptions = {}) {
   const sessionDistiller = async (session: SessionInfo): Promise<Distiller | null> => {
     try {
       const { ApiClient } = await import("../clients/api-client.js");
+      const { ProjectContext } = await import("../context/index.js");
       const merged = configManager.getMerged();
-      const client = new ApiClient({ ...merged, model: session.model });
+      // Harvesting is not awaited: the loop may have loaded another project by now,
+      // and this session's code must still obey its own "local".
+      const root = new ProjectContext().detectProjectRoot(session.projectRoot);
+      const privacy = configManager.readPrivacy("project", root) === "local" ? "local" : merged.privacy;
+      const client = new ApiClient({ ...merged, privacy, model: session.model });
 
       return {
         label: session.model,

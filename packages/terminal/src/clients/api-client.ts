@@ -10,6 +10,7 @@ import type { ToolSpec } from "../tools/index.js";
 import type { ProvidersConfig } from "../config/schema.js";
 import { OllamaCluster, type ClusterNodeStatus } from "./ollama-cluster.js";
 import { authManager } from "../auth/index.js";
+import { assertRunsLocally, isLocalOnly, PrivacyBlockedError } from "../services/privacy-gate.js";
 import { SUBAGENT_ROLE_HEADER, type SubagentRole } from "@wabisabi/core";
 
 // ── Types ──────────────────────────────────────────────────────
@@ -223,6 +224,9 @@ export class ApiClient {
   private providerChecked = false;
   private providerAvailable = false;
   private forcedProvider: ProviderType | null = null;
+  private privacy: string | undefined;
+  /** Privacy when the provider was detected: changing it mid-session means detecting again. */
+  private detectedAsLocal = false;
   model: string;
   private maxTokens: number | undefined;
   private temperature: number | undefined;
@@ -230,6 +234,7 @@ export class ApiClient {
 
   constructor(options: CLIOptions) {
     this.subagentRole = options?.subagentRole;
+    this.privacy = options?.privacy;
     this.model = options?.model || "llama3.2";
     this.maxTokens = options?.maxTokens;
     const t = options?.temperature;
@@ -271,9 +276,11 @@ export class ApiClient {
    * Auto-detects available providers on first call.
    */
   private async getProviderUrl(): Promise<string> {
-    if (!this.providerChecked) {
+    const local = isLocalOnly(this.privacy);
+    if (!this.providerChecked || local !== this.detectedAsLocal) {
       await this.detectProvider();
     }
+    if (local) return this.localChatUrl();
 
     if (this.activeProvider === "ollama") {
       const node = this.ollamaCluster.getActiveNode();
@@ -289,12 +296,32 @@ export class ApiClient {
     return `${this.substratumUrl}/v1/chat/completions`;
   }
 
+  /** Under "local" there is no fallback: a healthy Ollama node or an error. */
+  private localChatUrl(): string {
+    if (this.forcedProvider === "substratum") {
+      throw new PrivacyBlockedError("Substratum cannot be used (--provider substratum)");
+    }
+    if (this.model === SUBSTRATUM_AUTO_MODEL) {
+      throw new PrivacyBlockedError('model "auto" cannot be used: Substratum chooses it. Set an Ollama model');
+    }
+    assertRunsLocally(this.model);
+    const node = this.activeProvider === "ollama" ? this.ollamaCluster.getActiveNode() : null;
+    if (!node) {
+      this.providerChecked = false; // Ollama may be up by the next request.
+      throw new PrivacyBlockedError("only Ollama can answer, and no Ollama node is responding");
+    }
+    this.activeNodeName = node.name;
+    return `${node.url}/v1/chat/completions`;
+  }
+
   /**
    * Detect which provider is available.
    * Priority: forced > Substratum (if enabled) > Ollama cluster
    */
   async detectProvider(): Promise<ProviderType> {
     this.providerChecked = true;
+    this.detectedAsLocal = isLocalOnly(this.privacy);
+    const mayUseSubstratum = !this.detectedAsLocal;
 
     // If forced, only check that one
     if (this.forcedProvider === "ollama") {
@@ -308,14 +335,14 @@ export class ApiClient {
     }
 
     if (this.forcedProvider === "substratum") {
-      const ok = await this.checkSubstratum();
+      const ok = mayUseSubstratum && (await this.checkSubstratum());
       if (ok) return "substratum";
       this.providerAvailable = false;
       return "substratum";
     }
 
     // Auto-detect: Substratum first (if enabled), then Ollama cluster
-    if (this.substratumEnabled) {
+    if (this.substratumEnabled && mayUseSubstratum) {
       const ok = await this.checkSubstratum();
       if (ok) {
         // Also start Ollama health checks in background for failover
@@ -366,7 +393,9 @@ export class ApiClient {
     const results: ProviderStatus[] = [];
 
     // Check Substratum
-    try {
+    if (isLocalOnly(this.privacy)) {
+      results.push({ type: "substratum", url: this.substratumUrl, available: false });
+    } else try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 3000);
       const headers = await this.getHeaders();
@@ -445,6 +474,15 @@ export class ApiClient {
     }
 
     return headers;
+  }
+
+  /** The session token may need a refresh at Substratum, and Ollama has no use for it. */
+  private async chatHeaders(): Promise<Record<string, string>> {
+    if (!isLocalOnly(this.privacy)) return this.getHeaders();
+    return {
+      "Content-Type": "application/json",
+      ...(this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {}),
+    };
   }
 
   /**
@@ -538,7 +576,7 @@ export class ApiClient {
 
   async chat(prompt: string): Promise<string> {
     const url = await this.chatUrl();
-    const headers = await this.getHeaders();
+    const headers = await this.chatHeaders();
     const response = await this.fetchRetry(
       url,
       {
@@ -578,7 +616,7 @@ export class ApiClient {
 
     try {
       const url = await this.chatUrl();
-      const headers = await this.getHeaders();
+      const headers = await this.chatHeaders();
       if (this.subagentRole && url === `${this.substratumUrl}/v1/chat/completions`) {
         headers[SUBAGENT_ROLE_HEADER] = this.subagentRole;
       }
@@ -612,7 +650,9 @@ export class ApiClient {
       const providerUrl = this.activeProvider === "ollama"
         ? (this.activeNodeName ? this.ollamaCluster.getStatus().find(n => n.name === this.activeNodeName)?.url : this.substratumUrl) || this.substratumUrl
         : this.substratumUrl;
-      const errorMsg = !this.providerAvailable && !reachedProvider(error)
+      const errorMsg = error instanceof PrivacyBlockedError
+        ? error.message
+        : !this.providerAvailable && !reachedProvider(error)
         ? `No AI providers available. Configure Substratum or Ollama via 'wabisabi config --wizard'.`
         : formatNetworkError(error, providerUrl);
 
@@ -651,7 +691,7 @@ export class ApiClient {
     }
 
     const url = await this.chatUrl();
-    const headers = await this.getHeaders();
+    const headers = await this.chatHeaders();
     const response = await this.fetchRetry(
       url,
       {
@@ -773,6 +813,7 @@ export class ApiClient {
 
   async chatOllama(prompt: string): Promise<string> {
     if (!this.providerChecked) await this.detectProvider();
+    if (isLocalOnly(this.privacy)) assertRunsLocally(this.model);
     const node = this.ollamaCluster.getActiveNode();
     const baseUrl = node?.url || "http://localhost:11434";
 
@@ -938,6 +979,7 @@ export class ApiClient {
     pathSuffix: string,
     init: RequestInit & { signalTimeoutMs?: number } = {},
   ): Promise<T | null> {
+    if (isLocalOnly(this.privacy)) return null;
     try {
       const headers = await this.getHeaders();
       const controller = new AbortController();

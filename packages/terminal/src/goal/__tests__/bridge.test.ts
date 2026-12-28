@@ -4,11 +4,12 @@
  * Session storage and cortex are injected; no daemon, no agent, no network.
  */
 
-import { describe, expect, test, beforeEach, afterEach } from "bun:test";
+import { describe, expect, spyOn, test, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 import { createAgentBridge, buildContinuationPrompt } from "../bridge.js";
+import { authManager } from "../../auth/index.js";
 import { configManager } from "../../config/index.js";
 import { SessionStorage } from "../../session/storage.js";
 import { CortexClient } from "../../cortex/client.js";
@@ -244,6 +245,49 @@ describe("audit sobre el ultimo turno real", () => {
     }
     expect(usesCloud).toEqual([false]);
   });
+
+  for (const [privacy, reachesCloud] of [["local", false], ["hybrid", true]] as const) {
+    test(`la cosecha obedece el nivel de su proyecto aunque el daemon cargue otro (${privacy})`, async () => {
+      const own = join(dir, "propio");
+      mkdirSync(join(own, ".wabisabi"), { recursive: true });
+      mkdirSync(join(dir, "otro"));
+      writeFileSync(join(own, "package.json"), "{}");
+      writeFileSync(join(own, ".wabisabi", "config.jsonc"), JSON.stringify({ privacy }));
+      await saveSession([{ role: "assistant", content: "CODIGO", timestamp: 1 }], own);
+      configManager.loadProject(join(dir, "otro"));
+
+      const merged = configManager.getMerged();
+      const spies = [
+        spyOn(authManager, "getAuthHeaders").mockResolvedValue({}),
+        spyOn(configManager, "getGlobalConfigPath").mockReturnValue(join(dir, "sin-config")),
+        spyOn(configManager, "getMerged").mockReturnValue({
+          ...merged,
+          providers: {
+            substratum: { enabled: true, url: "http://substratum.test" },
+            ollama: { mode: "local", nodes: [{ name: "n", url: "http://ollama.test", priority: 1 }] },
+          },
+        }),
+      ];
+      const urls: string[] = [];
+      const cortex = stubCortex({});
+      globalThis.fetch = (async (url: string | URL) => {
+        urls.push(String(url));
+        return Response.json({ models: [{ name: "m" }], choices: [{ message: { content: "NO" } }] });
+      }) as unknown as typeof fetch;
+      try {
+        createAgentBridge({ storage, cortex, skillsDir: join(dir, "skills") }).onSettled(
+          goal({ status: "complete", turnsUsed: 3 }),
+          "complete",
+        );
+        for (let i = 0; i < 100 && !urls.some((u) => u.endsWith("/chat/completions")); i++) await Bun.sleep(10);
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+        configManager.loadProject(join(dir, "ninguno"));
+      }
+      expect(urls.some((u) => u.endsWith("/chat/completions"))).toBe(true);
+      expect(urls.some((u) => u.startsWith("http://substratum.test"))).toBe(reachesCloud);
+    });
+  }
 
   test("sin turno del asistente no inventa veredicto", async () => {
     await saveSession([{ role: "user", content: "x", timestamp: 1 }]);

@@ -19,6 +19,7 @@
  */
 
 import type { CortexConfig } from "./schema.js";
+import { assertRunsLocally, isLocalOnly } from "../services/privacy-gate.js";
 
 export interface GenerateResponse {
   response: string;
@@ -131,6 +132,14 @@ export class CortexClient {
 
     if (options?.signal?.aborted) {
       return { ok: false, failure: "aborted" };
+    }
+
+    if (isLocalOnly()) {
+      try {
+        assertRunsLocally(this.model);
+      } catch (error) {
+        return { ok: false, failure: "unavailable", detail: (error as Error).message };
+      }
     }
 
     const controller = new AbortController();
