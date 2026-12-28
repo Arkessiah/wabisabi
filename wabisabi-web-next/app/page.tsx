@@ -854,7 +854,7 @@ export default function HomePage() {
                 Wabi-Sabi
               </span>
             </div>
-            <div className="flex items-center gap-8">
+            <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-4">
               <Link
                 href="#install"
                 className="text-sm text-slate-600 hover:text-[#F97316] transition-colors font-medium"
