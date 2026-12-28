@@ -3,98 +3,29 @@
 
 version: 2
 updates:
-  # Terminal package (Bun dependencies)
-  - package-ecosystem: "npm"
-    directory: "/packages/terminal"
+  # All the workspaces: they share the bun.lock in the root, and CI installs with it frozen.
+  # The "npm" ecosystem edits package.json and leaves bun.lock behind, so its PRs never pass.
+  # "bun" opens version updates only: GitHub does not support security updates for it.
+  - package-ecosystem: "bun"
+    directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
       time: "09:00"
       timezone: "Europe/Madrid"
     open-pull-requests-limit: 5
-    reviewers:
-      - "Arkessiah"
     labels:
       - "dependencies"
-      - "security"
     commit-message:
-      prefix: "chore(terminal)"
-      include: "scope"
-    # Group minor and patch updates
+      prefix: "chore(deps)"
+    # One PR for minor and patch updates; each major gets its own.
     groups:
-      production-dependencies:
+      minor-and-patch:
         patterns:
           - "*"
         update-types:
           - "minor"
           - "patch"
-      # Security updates always separate
-      security-updates:
-        patterns:
-          - "*"
-        update-types:
-          - "security"
-
-  # Auth package
-  - package-ecosystem: "npm"
-    directory: "/packages/auth"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-      timezone: "Europe/Madrid"
-    open-pull-requests-limit: 5
-    reviewers:
-      - "Arkessiah"
-    labels:
-      - "dependencies"
-      - "security"
-    commit-message:
-      prefix: "chore(auth)"
-      include: "scope"
-    groups:
-      production-dependencies:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
-
-  # Admin package
-  - package-ecosystem: "npm"
-    directory: "/packages/admin"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-      timezone: "Europe/Madrid"
-    open-pull-requests-limit: 5
-    reviewers:
-      - "Arkessiah"
-    labels:
-      - "dependencies"
-      - "security"
-    commit-message:
-      prefix: "chore(admin)"
-      include: "scope"
-
-  # Plugins package
-  - package-ecosystem: "npm"
-    directory: "/packages/plugins"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-      timezone: "Europe/Madrid"
-    open-pull-requests-limit: 5
-    reviewers:
-      - "Arkessiah"
-    labels:
-      - "dependencies"
-      - "security"
-    commit-message:
-      prefix: "chore(plugins)"
-      include: "scope"
 
   # GitHub Actions (if any)
   - package-ecosystem: "github-actions"
