@@ -232,7 +232,7 @@
     "package": "bun run build && vsce package --no-dependencies --out wabisabi-ai.vsix"
   },
   "dependencies": {
-    "@wabisabi/core": "file:../core"
+    "@wabisabi/core": "workspace:*"
   },
   "devDependencies": {
     "@types/vscode": "^1.85.0",
