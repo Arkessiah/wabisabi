@@ -147,7 +147,7 @@ describe("ProviderManager.resolve, cloud first", () => {
       strategy: "hybrid-cloud-first",
       substratumEnabled: true,
       substratumUrl: "http://127.0.0.1:1",
-      ollamaUrl: "http://127.0.0.1:1",
+      isLocalOnly: () => false, ollamaUrl: "http://127.0.0.1:1",
     } as any) as any;
     manager.readAuthToken = () => ({});
     await assert.rejects(manager.resolve(), /Neither provider is available.*Ollama is not running at http:\/\/127\.0\.0\.1:1/);

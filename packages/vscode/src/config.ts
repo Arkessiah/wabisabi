@@ -10,6 +10,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 import { DEFAULT_MAX_SUBAGENTS_PER_MESSAGE } from "@wabisabi/core";
+import { isLoopback } from "./privacy";
 
 /**
  * Strip JSON comments (// and /* ... *​/) for JSONC parsing.
@@ -46,12 +47,23 @@ function stripJsonComments(text: string): string {
   return result;
 }
 
+function readConfigFile(dir: string): Record<string, any> | null {
+  try {
+    return JSON.parse(stripJsonComments(fs.readFileSync(path.join(dir, ".wabisabi", "config.jsonc"), "utf-8")));
+  } catch {
+    return null;
+  }
+}
+
 /** Also the CLI's default (packages/terminal/src/config/schema.ts). */
 export const DEFAULT_TEMPERATURE = 0.7;
 
 export class WabiSabiConfig {
   private _globalCache: Record<string, any> | null = null;
   private _globalLoaded = false;
+
+  /** @param home Injectable so tests never read the user's real config. */
+  constructor(private readonly home: () => string = () => os.homedir()) {}
 
   // ── VS Code settings ────────────────────────────────────────
 
@@ -117,6 +129,37 @@ export class WabiSabiConfig {
   get substratumEnabled(): boolean {
     const global = this.getGlobalConfig();
     return global?.providers?.substratum?.enabled ?? false;
+  }
+
+  // ── Privacy ─────────────────────────────────────────────────
+
+  /**
+   * Whether the user (~/.wabisabi/config.jsonc) or a project open here asks for
+   * "local". Read fresh on every call: `wabisabi privacy --set local` must reach a
+   * window that is already open. A project can ask for it, never lift it.
+   */
+  isLocalOnly(): boolean {
+    const dirs = [this.home()];
+    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+      // The folder may be a part of the project: its config is in some parent.
+      for (let dir = folder.uri.fsPath; ; dir = path.dirname(dir)) {
+        dirs.push(dir);
+        if (dir === path.dirname(dir)) break;
+      }
+    }
+    return dirs.some((dir) => readConfigFile(dir)?.privacy === "local");
+  }
+
+  /**
+   * The Ollama to use under "local". A repo can bring `wabisabi.ollamaUrl` in its
+   * .vscode/settings.json and call any server "Ollama", so the workspace value only
+   * counts when it points to this machine.
+   */
+  get trustedOllamaUrl(): string {
+    if (isLoopback(this.ollamaUrl)) return this.ollamaUrl;
+    return vscode.workspace.getConfiguration("wabisabi").inspect<string>("ollamaUrl")?.globalValue
+      || readConfigFile(this.home())?.providers?.ollama?.nodes?.[0]?.url
+      || "http://localhost:11434";
   }
 
   // ── Setters ─────────────────────────────────────────────────
@@ -186,7 +229,7 @@ export class WabiSabiConfig {
   getGlobalConfig(): Record<string, any> | null {
     if (this._globalLoaded) return this._globalCache;
 
-    const configPath = path.join(os.homedir(), ".wabisabi", "config.jsonc");
+    const configPath = path.join(this.home(), ".wabisabi", "config.jsonc");
     try {
       if (!fs.existsSync(configPath)) {
         this._globalCache = null;

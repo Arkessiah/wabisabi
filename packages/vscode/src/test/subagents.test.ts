@@ -223,7 +223,7 @@ describe("ChatService runs task calls in parallel, in the model's order, without
     const tokens: string[] = [];
     const traces: string[] = [];
     const cfg = {
-      agent: "plan", model: "m", strategy: "local", ollamaUrl: `http://localhost:${server.port}`,
+      agent: "plan", model: "m", strategy: "local", isLocalOnly: () => false, ollamaUrl: `http://localhost:${server.port}`,
       substratumEnabled: false, substratumUrl: "", temperature: 0, maxTokens: 64,
     };
     const s = new ChatService(cfg as any, workspace, {

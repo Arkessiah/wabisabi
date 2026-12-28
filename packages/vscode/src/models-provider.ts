@@ -29,6 +29,7 @@ export async function listProviderModels(config: WabiSabiConfig): Promise<ModelL
       apiKey: provider.apiKey,
       bearerToken: provider.bearerToken,
       tokenProvider: provider.tokenProvider,
+      guard: provider.guard,
     });
     return { models: await client.fetchModels(), type };
   } catch (err) {

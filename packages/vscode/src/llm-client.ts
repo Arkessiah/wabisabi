@@ -5,6 +5,8 @@
  * Works with both Ollama and Substratum (both expose /v1/chat/completions).
  */
 
+import { PrivacyBlockedError, type PrivacyGuard } from "./privacy";
+
 // ── Types ────────────────────────────────────────────────────────
 
 export interface ChatMessage {
@@ -65,6 +67,8 @@ export interface LLMClientOptions {
    * a refresh after the server answered 401. Takes precedence over bearerToken.
    */
   tokenProvider?: (force: boolean) => Promise<string | undefined>;
+  /** From the resolved provider. Every client in the extension passes it (see privacy.test.ts). */
+  guard?: PrivacyGuard;
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
@@ -80,6 +84,7 @@ export class LLMClient {
   private apiKey?: string;
   private bearerToken?: string;
   private tokenProvider?: (force: boolean) => Promise<string | undefined>;
+  private guard?: PrivacyGuard;
   private temperature: number;
   private maxTokens: number;
   private timeoutMs: number;
@@ -91,6 +96,7 @@ export class LLMClient {
     this.apiKey = opts.apiKey;
     this.bearerToken = opts.bearerToken;
     this.tokenProvider = opts.tokenProvider;
+    this.guard = opts.guard;
     this.temperature = opts.temperature ?? 0.7;
     this.maxTokens = opts.maxTokens ?? 4096;
     this.timeoutMs = opts.timeoutMs ?? 120_000;
@@ -125,7 +131,9 @@ export class LLMClient {
    * token once and repeats the request: nothing has been streamed yet, so the
    * retry is safe.
    */
-  private async authedFetch(url: string, init: RequestInit): Promise<Response> {
+  private async authedFetch(url: string, init: RequestInit, model?: string): Promise<Response> {
+    // Before the headers: getting them can refresh the session at Substratum.
+    this.guard?.(model);
     const first = await fetch(url, { ...init, headers: await this.getHeaders() });
     if (first.status !== 401 || !this.tokenProvider) return first;
     await first.body?.cancel().catch(() => {});
@@ -214,9 +222,10 @@ export class LLMClient {
         method: "POST",
         body: JSON.stringify(body),
         signal: combinedSignal,
-      });
+      }, this.model);
     } catch (err: any) {
       clearTimeout(timer);
+      if (err instanceof PrivacyBlockedError) throw err;
       if (err.name === "AbortError") {
         throw new Error("Request aborted");
       }
@@ -353,7 +362,7 @@ export class LLMClient {
     const response = await this.authedFetch(`${this.baseUrl}/v1/chat/completions`, {
       method: "POST",
       body: JSON.stringify(body),
-    });
+    }, this.model);
 
     if (!response.ok) {
       const text = await response.text().catch(() => "");

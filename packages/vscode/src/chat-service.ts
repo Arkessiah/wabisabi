@@ -11,6 +11,7 @@ import { ProviderManager, type ResolvedProvider } from "./provider-manager";
 import { pickModel } from "./models";
 import { ToolExecutor, confirmInVsCode, type AgentType, type ToolGate } from "./tool-executor";
 import type { WabiSabiConfig } from "./config";
+import { PrivacyBlockedError } from "./privacy";
 import { DEFAULT_SUBAGENT_BUDGET, SUBAGENT_ROLE_HEADER, TASK_TOOL_ID, runToolCallsInOrder } from "@wabisabi/core";
 import { SubagentDelegator, TASK_TOOL_SPEC, type SubagentHost } from "./subagents";
 
@@ -196,6 +197,7 @@ export class ChatService {
       apiKey: provider.apiKey,
       bearerToken: provider.bearerToken,
       tokenProvider: provider.tokenProvider,
+      guard: provider.guard,
       model: viaSubstratum ? SUBSTRATUM_AUTO_MODEL : chat.modelName,
       temperature: this.config.temperature,
       maxTokens: DEFAULT_SUBAGENT_BUDGET.maxTokens,
@@ -399,6 +401,11 @@ export class ChatService {
     if (provider.skipped) {
       this.callbacks.onNotice(`Using Ollama at ${provider.baseUrl}, not Substratum: ${provider.skipped}.`);
     }
+    if (provider.ignoredOllamaUrl) {
+      this.callbacks.onNotice(
+        `Privacy is "local": using Ollama at ${provider.baseUrl}, not ${provider.ignoredOllamaUrl}, which only this workspace sets. To use it, put it in your user settings.`,
+      );
+    }
 
     this.client = new LLMClient({
       baseUrl: provider.baseUrl,
@@ -406,6 +413,7 @@ export class ChatService {
       apiKey: provider.apiKey,
       bearerToken: provider.bearerToken,
       tokenProvider: provider.tokenProvider,
+      guard: provider.guard,
       temperature: this.config.temperature,
       maxTokens: this.config.maxTokens,
     });
@@ -484,6 +492,7 @@ export class ChatService {
   /** Format connection errors into user-friendly messages. */
   private formatConnectionError(err: any): string {
     const msg = err.message || String(err);
+    if (err instanceof PrivacyBlockedError) return msg;
     if (msg.startsWith("Model \"")) {
       return msg;
     }
@@ -499,6 +508,10 @@ export class ChatService {
   /** Format streaming errors into user-friendly messages. */
   private formatStreamError(err: any): string {
     const msg = err.message || String(err);
+    if (err instanceof PrivacyBlockedError) {
+      this.client = null; // The next message connects to Ollama.
+      return msg;
+    }
     if (msg.includes("aborted") || msg.includes("AbortError")) {
       return "Request cancelled.";
     }

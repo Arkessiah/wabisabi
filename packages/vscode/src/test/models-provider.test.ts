@@ -108,7 +108,7 @@ describe("the picked model reaches Substratum", () => {
     const config = {
       ...fakeConfig("a"),
       agent: "plan", strategy: "cloud", substratumEnabled: true, temperature: 0, maxTokens: 64,
-      substratumUrl: `http://localhost:${server.port}`, ollamaUrl: "http://localhost:1",
+      substratumUrl: `http://localhost:${server.port}`, isLocalOnly: () => false, ollamaUrl: "http://localhost:1",
       subagentSettings: () => ({ allowDelegate: false, maxPerMessage: 0 }),
     };
     try {
@@ -148,7 +148,7 @@ describe("listProviderModels", () => {
       fetch: () => (++calls === 4 ? new Response("no", { status: 503 }) : Response.json({ data: [{ id: "a" }] })),
     });
     const url = `http://localhost:${server.port}`;
-    const config = { strategy: "local", ollamaUrl: url, model: "m", localModel: "" } as any;
+    const config = { strategy: "local", isLocalOnly: () => false, ollamaUrl: url, model: "m", localModel: "" } as any;
     try {
       assert.deepEqual(await mod.listProviderModels(config), { models: ["a"], type: "ollama" });
       const failed = await mod.listProviderModels(config);

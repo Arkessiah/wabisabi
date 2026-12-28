@@ -13,6 +13,14 @@ export const vscodeMock = {
     constructor(public label: string, public collapsibleState?: number) {}
   },
   TreeItemCollapsibleState: { None: 0 },
+  InlineCompletionTriggerKind: { Invoke: 0, Automatic: 1 },
+  Range: class {},
+  InlineCompletionItem: class {
+    constructor(public insertText: string) {}
+  },
+  InlineCompletionList: class {
+    constructor(public items: unknown[]) {}
+  },
   ThemeIcon: class {
     constructor(public id: string) {}
   },

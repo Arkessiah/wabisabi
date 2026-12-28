@@ -5,6 +5,8 @@
  * Ollama-first strategies.
  */
 
+import { PrivacyBlockedError } from "./privacy";
+
 export interface OracleUsage {
   prompt_tokens: number;
   completion_tokens: number;
@@ -86,6 +88,7 @@ export async function askOracle(
   try {
     res = await transport.post("/v1/oracle", { question, stream: true }, signal);
   } catch (e) {
+    if (e instanceof PrivacyBlockedError) throw new OracleError(e.message);
     throw new OracleError(signal?.aborted ? "Cancelled." : `Could not reach Substratum: ${(e as Error).message}`);
   }
   if (!res.ok || !res.body) {

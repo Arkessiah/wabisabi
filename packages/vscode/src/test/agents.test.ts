@@ -102,7 +102,7 @@ describe("ChatService against an OpenAI-compatible server", () => {
   const service = (config: { agent: string }, gate = allowAll) => {
     const notices: string[] = [];
     const cfg = Object.assign(config, {
-      model: "m", strategy: "local", ollamaUrl: `http://localhost:${server.port}`,
+      model: "m", strategy: "local", isLocalOnly: () => false, ollamaUrl: `http://localhost:${server.port}`,
       substratumEnabled: false, substratumUrl: "", temperature: 0, maxTokens: 64,
     });
     const s = new ChatService(cfg as any, workspace, {
@@ -220,7 +220,7 @@ describe("Diagnostics: the user can see what answered and why nothing ran", () =
     const notices: string[] = [];
     const traces: string[] = [];
     const cfg = {
-      agent: "build", model: "m", strategy: "local", ollamaUrl: `http://localhost:${server.port}`,
+      agent: "build", model: "m", strategy: "local", isLocalOnly: () => false, ollamaUrl: `http://localhost:${server.port}`,
       substratumEnabled: false, substratumUrl: "", temperature: 0, maxTokens: 64,
     };
     const s = new ChatService(cfg as any, workspace, {
@@ -256,7 +256,7 @@ describe("Diagnostics: the user can see what answered and why nothing ran", () =
     const resolve = (substratumEnabled: boolean) => {
       const m = new ProviderManager({
         strategy: "hybrid-cloud-first", substratumEnabled,
-        substratumUrl: `http://localhost:${server.port}`, ollamaUrl: `http://localhost:${server.port}`,
+        substratumUrl: `http://localhost:${server.port}`, isLocalOnly: () => false, ollamaUrl: `http://localhost:${server.port}`,
       } as any) as any;
       m.readAuthToken = () => ({}); // never the real ~/.wabisabi/auth.json
       return m.resolve();
@@ -275,7 +275,7 @@ describe("Diagnostics: the user can see what answered and why nothing ran", () =
         const m = await (async () => {
           const pm = new ProviderManager({
             strategy: "hybrid-cloud-first", substratumEnabled: true,
-            substratumUrl: `http://localhost:${server.port}`, ollamaUrl: "http://localhost:1",
+            substratumUrl: `http://localhost:${server.port}`, isLocalOnly: () => false, ollamaUrl: "http://localhost:1",
           } as any) as any;
           pm.readAuthToken = () => ({});
           pm.checkOllama = async () => true;

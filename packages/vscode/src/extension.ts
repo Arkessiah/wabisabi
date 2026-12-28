@@ -103,6 +103,7 @@ export async function activate(context: vscode.ExtensionContext) {
         apiKey: provider.apiKey,
         bearerToken: provider.bearerToken,
         tokenProvider: provider.tokenProvider,
+        guard: provider.guard,
       });
 
       await vscode.window.withProgress(

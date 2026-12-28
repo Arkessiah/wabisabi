@@ -11,6 +11,7 @@ import { LLMClient, type ChatMessage } from "./llm-client";
 import { pickModel } from "./models";
 import { ProviderManager } from "./provider-manager";
 import type { WabiSabiConfig } from "./config";
+import { PrivacyBlockedError } from "./privacy";
 
 const DEBOUNCE_MS = 500;
 const MAX_CONTEXT_LINES = 50;
@@ -93,7 +94,9 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
       );
 
       return new vscode.InlineCompletionList([item]);
-    } catch {
+    } catch (err) {
+      // The level changed since this client connected: connect again, to Ollama.
+      if (err instanceof PrivacyBlockedError) this.client = null;
       return undefined;
     }
   }
@@ -125,6 +128,7 @@ export class InlineCompletionProvider implements vscode.InlineCompletionItemProv
       apiKey: provider.apiKey,
       bearerToken: provider.bearerToken,
       tokenProvider: provider.tokenProvider,
+      guard: provider.guard,
       temperature: 0.2, // Low temperature for completions
       maxTokens: 128,   // Short completions
       timeoutMs: 5000,   // Fast timeout
