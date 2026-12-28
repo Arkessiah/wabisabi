@@ -77,7 +77,7 @@ jobs:
 
       # ── Upload .vsix everywhere we can ────────────────────────
       - name: Upload VSIX as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wabisabi-ai-vsix
           path: packages/vscode/wabisabi-ai.vsix

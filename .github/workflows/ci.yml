@@ -76,7 +76,7 @@ jobs:
           fi
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: success()
         with:
           name: build-artifacts
@@ -120,7 +120,7 @@ jobs:
           bun x vsce package --no-dependencies --out wabisabi-ai.vsix
           ls -lh wabisabi-ai.vsix
       - name: Upload .vsix preview artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wabisabi-ai-vsix-preview
           path: packages/vscode/wabisabi-ai.vsix
