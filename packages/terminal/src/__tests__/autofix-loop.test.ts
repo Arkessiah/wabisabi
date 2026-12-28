@@ -12,6 +12,7 @@ import { runAutofixLoop } from "../services/autofix-loop.js";
 
 // Every test spawns a dozen git processes. They take under 1 s, but Windows CI runners
 // sometimes stall one of them for several seconds, past bun's 5 s default.
+// Hooks have a limit of their own, so they need it too.
 const TIMEOUT_MS = process.platform === "win32" ? 20_000 : 5_000;
 
 let repo: string;
@@ -33,12 +34,12 @@ beforeEach(() => {
   git("commit", "-qm", "first");
   appendFileSync(join(repo, "code.txt"), "two\n");
   git("commit", "-qam", "user work");
-});
+}, TIMEOUT_MS);
 
 afterEach(() => {
   rmSync(repo, { recursive: true, force: true });
   rmSync(ramDir, { recursive: true, force: true });
-});
+}, TIMEOUT_MS);
 
 function run(fix: () => string, testCommand = "exit 1", maxAttempts = 1) {
   let calls = 0;
