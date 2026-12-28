@@ -120,7 +120,7 @@ export default function LoginPage() {
             </div>
 
             {isLogin && (
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -128,12 +128,10 @@ export default function LoginPage() {
                   />
                   <span className="text-sm text-[#6b7280]">Remember me</span>
                 </label>
-                <Link
-                  href="/forgot-password"
-                  className="text-sm text-[#F97316] hover:text-[#ea580c] transition-colors"
-                >
-                  Forgot password?
-                </Link>
+                {/* Substratum answers 501 to /auth/password/reset/*: no link until it works. */}
+                <span className="text-sm text-[#6b7280]">
+                  Password reset is not available yet
+                </span>
               </div>
             )}
 
