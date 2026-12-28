@@ -10,6 +10,10 @@ import { join } from "path";
 import { RamManager } from "../ram/index.js";
 import { runAutofixLoop } from "../services/autofix-loop.js";
 
+// Every test spawns a dozen git processes. They take under 1 s, but Windows CI runners
+// sometimes stall one of them for several seconds, past bun's 5 s default.
+const TIMEOUT_MS = process.platform === "win32" ? 20_000 : 5_000;
+
 let repo: string;
 let ramDir: string;
 const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf-8" }).trim();
@@ -64,14 +68,14 @@ describe("runAutofixLoop", () => {
     expect(calls).toBe(0);
     expect(readFileSync(join(repo, "mine.txt"), "utf-8")).toBe("not committed");
     expect(subjects()).toEqual(["user work", "first"]);
-  });
+  }, TIMEOUT_MS);
 
   it("refuses to start outside a repository with commits", async () => {
     rmSync(join(repo, ".git"), { recursive: true, force: true });
     const { result, calls } = await run(edit());
     expect(result.finalMessage).toContain("needs a git repository");
     expect(calls).toBe(0);
-  });
+  }, TIMEOUT_MS);
 
   it("stops without a reset when its commit is rejected", async () => {
     const hook = join(repo, ".git", "hooks", "pre-commit");
@@ -83,14 +87,14 @@ describe("runAutofixLoop", () => {
     expect(calls).toBe(1);
     expect(subjects()).toEqual(["user work", "first"]);
     expect(readFileSync(join(repo, "code.txt"), "utf-8")).toBe("one\ntwo\nagent\n");
-  });
+  }, TIMEOUT_MS);
 
   it("does not run a command written in the description", async () => {
     const { result } = await run(edit("use $(touch pwned) and `touch pwned2`"));
     expect(result.attempts).toBe(1);
     expect(existsSync(join(repo, "pwned"))).toBe(false);
     expect(existsSync(join(repo, "pwned2"))).toBe(false);
-  });
+  }, TIMEOUT_MS);
 
   it("rolls back only its own commit after each failed attempt", async () => {
     const { result, calls } = await run(edit(), "exit 1", 2);
@@ -101,7 +105,7 @@ describe("runAutofixLoop", () => {
     ]);
     expect(subjects()).toEqual(["user work", "first"]);
     expect(readFileSync(join(repo, "code.txt"), "utf-8")).toBe("one\ntwo\n");
-  });
+  }, TIMEOUT_MS);
 
   it("does not overwrite an edit made while the tests run", async () => {
     const { result } = await run(edit(), "echo typed>>code.txt && exit 1", 3);
@@ -109,17 +113,17 @@ describe("runAutofixLoop", () => {
     expect(result.finalMessage).toContain("Could not roll back");
     expect(result.experiments.at(-1)?.reverted).toBe(false);
     expect(readFileSync(join(repo, "code.txt"), "utf-8").match(/typed/g)?.length).toBe(2);
-  });
+  }, TIMEOUT_MS);
 
   it("keeps the commit when the tests pass", async () => {
     const { result } = await run(edit("real fix"), "git grep -q agent -- code.txt");
     expect(result.success).toBe(true);
     expect(subjects()[0]).toBe("autofix: attempt 1 - real fix");
-  });
+  }, TIMEOUT_MS);
 
   it("records an attempt that changed nothing as skipped and not reverted", async () => {
     const { result } = await run(() => "nothing");
     expect(result.experiments[0]).toMatchObject({ result: "skipped", reverted: false });
     expect(subjects()).toEqual(["user work", "first"]);
-  });
+  }, TIMEOUT_MS);
 });
