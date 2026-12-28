@@ -24,6 +24,7 @@ const realFetch = globalThis.fetch;
 let dir: string;
 let urls: string[];
 let ollamaUp: boolean;
+let savedPrivacy: ReturnType<typeof configManager.getGlobal>["privacy"];
 let spies: { mockRestore(): void }[];
 
 function writeConfig(root: string, content: object | string): void {
@@ -46,19 +47,23 @@ function client(options: object = {}): ApiClient {
 }
 
 const ask = (c: ApiClient) => c.chatWithTools([{ role: "user", content: "SECRETO" }], []);
+const configPath = () => join(dir, "home", ".wabisabi", "config.jsonc");
 const toCloud = () => urls.filter((u) => u.startsWith(CLOUD));
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "wabisabi-privacy-"));
   urls = [];
   ollamaUp = true;
+  savedPrivacy = configManager.getGlobal().privacy;
   spies = [
-    spyOn(ConfigManager.prototype, "getGlobalConfigPath").mockReturnValue(join(dir, "home", ".wabisabi", "config.jsonc")),
+    spyOn(configManager, "getGlobalConfigPath").mockReturnValue(configPath()),
     spyOn(authManager, "getAuthHeaders").mockImplementation(async () => {
       urls.push(`${CLOUD}/refresh`);
       return { Authorization: "Bearer a.b.c" };
     }),
   ];
+  // These tests save the level: without the redirection they would change the real one.
+  expect(configManager.getGlobalConfigPath()).toBe(configPath());
   mkdirSync(join(dir, "project"));
   configManager.loadProject(join(dir, "project"));
   privacyManager.setLevel(PrivacyLevel.LEVEL_2_HYBRID, { quiet: true });
@@ -75,6 +80,8 @@ beforeEach(() => {
 
 afterEach(() => {
   globalThis.fetch = realFetch;
+  // Saving also changes the shared config in memory, which later test files use.
+  configManager.setGlobalPrivacy(savedPrivacy);
   for (const spy of spies) spy.mockRestore();
   privacyManager.setLevel(PrivacyLevel.LEVEL_2_HYBRID, { quiet: true });
   configManager.loadProject(join(dir, "none"));
@@ -170,7 +177,7 @@ describe('"local" no deja salir la llamada', () => {
 });
 
 describe("guardar el nivel", () => {
-  const file = () => join(dir, "home", ".wabisabi", "config.jsonc");
+  const file = configPath;
 
   test("queda en el fichero, conserva el resto y se aplica al momento", () => {
     writeConfig(join(dir, "home"), { model: "m", propio: 1 });
@@ -191,6 +198,7 @@ describe("guardar el nivel", () => {
   test("una sesion abierta de antes no lo quita al guardar otro ajuste", () => {
     writeConfig(join(dir, "home"), { privacy: "hybrid" });
     const session = new ConfigManager();
+    spies.push(spyOn(session, "getGlobalConfigPath").mockReturnValue(file()));
     session.loadGlobal();
     configManager.setGlobalPrivacy("local");
     session.update("temperature", 0.2);
