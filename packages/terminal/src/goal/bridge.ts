@@ -14,12 +14,17 @@ import { SessionStorage } from "../session/storage.js";
 import { CortexClient } from "../cortex/client.js";
 import { CortexConfigSchema } from "../cortex/schema.js";
 import { configManager } from "../config/index.js";
+import type { MergedConfig } from "../config/schema.js";
 import { readFactsFromSession } from "./facts.js";
-import { audit as runAudit } from "./auditor.js";
+import { audit as runAudit, sessionAuditModel } from "./auditor.js";
 import { harvestSkill } from "./harvest.js";
 import type { TranscriptFacts } from "./tick.js";
 import type { SessionGoal } from "./schema.js";
 import type { SessionInfo } from "../session/types.js";
+import type { ApiClient } from "../clients/api-client.js";
+
+type SessionAuditOptions = MergedConfig & { model: string; temperature: number };
+type SessionAuditClient = Pick<ApiClient, "chatWithTools" | "destroy">;
 
 export interface BridgeOptions {
   log?: (message: string) => void;
@@ -27,6 +32,8 @@ export interface BridgeOptions {
   storage?: SessionStorage;
   /** Injectable for tests; defaults to a client built from user config. */
   cortex?: CortexClient;
+  /** Injectable for tests; defaults to the user's provider with the session's model. */
+  sessionClient?: (options: SessionAuditOptions) => SessionAuditClient;
   /** Overrides how a continuation turn is executed. */
   runTurn?: (goal: SessionGoal, prompt: string) => Promise<void>;
   /** Where harvested skill proposals land. Defaults to the project's own. */
@@ -45,6 +52,8 @@ export interface BridgeOptions {
    * harvest; whichever ran is stamped into the draft.
    */
   harvestModel?: "session" | "small";
+  /** Which model judges whether the goal is finished. Default `session`. */
+  auditModel?: "session" | "small";
   /** Turn harvesting off entirely. Default on. */
   harvestSkills?: boolean;
   /** What an unattended turn may do. Default `read-only`. */
@@ -111,6 +120,22 @@ export function createAgentBridge(options: BridgeOptions = {}) {
     },
   });
 
+  const sessionClient = async (session: SessionInfo): Promise<SessionAuditClient> => {
+    // The daemon serves many projects and the config is shared: without this the
+    // audit could go to another project's provider, or to the cloud from a
+    // project that only uses Ollama. Same root as the turn itself.
+    const { ProjectContext } = await import("../context/index.js");
+    configManager.loadGlobal();
+    configManager.loadProject(new ProjectContext().detectProjectRoot(session.projectRoot));
+
+    // Temperature 0 like cortex, not the user's: at the server's default the same
+    // model closed a half-done goal that it left open at 0.
+    const audit = { ...configManager.getMerged(), model: session.model, temperature: 0 };
+    if (options.sessionClient) return options.sessionClient(audit);
+    const { ApiClient } = await import("../clients/api-client.js");
+    return new ApiClient(audit);
+  };
+
   /** The session's own model, through the normal provider chain. */
   const sessionDistiller = async (session: SessionInfo): Promise<Distiller | null> => {
     try {
@@ -152,7 +177,7 @@ export function createAgentBridge(options: BridgeOptions = {}) {
         ?.filter((m) => m.role === "assistant")
         .slice(-1)[0];
 
-      if (!last) return { ok: false as const, reason: "sin turno que auditar" };
+      if (!session || !last) return { ok: false as const, reason: "sin turno que auditar" };
       void facts;
 
       // Un objetivo que escribe deja evidencia dura; la prosa del turno no lo es.
@@ -174,7 +199,18 @@ export function createAgentBridge(options: BridgeOptions = {}) {
         }
       }
 
-      return runAudit(cortex, goal.objective, last.content, changes ? { changes } : {});
+      const evidence = changes ? { changes } : {};
+      if (options.auditModel === "small") return runAudit(cortex, goal.objective, last.content, evidence);
+
+      // If it fails there is no fallback to the small model: its verdict is not
+      // worth the same, and nobody would know which one closed the goal.
+      const client = await sessionClient(session);
+      try {
+        return await runAudit(sessionAuditModel(client), goal.objective, last.content, evidence);
+      } finally {
+        // The client polls the Ollama nodes until destroyed, and the daemon audits every turn.
+        client.destroy();
+      }
     },
 
     /**

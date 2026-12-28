@@ -68,6 +68,13 @@ export type SessionGoal = z.infer<typeof SessionGoalSchema>;
 
 export const GoalConfigSchema = z.object({
   /**
+   * Which model decides whether a goal is finished. `session` asks the one that
+   * did the work, in a separate call that sees none of its history. `small` asks
+   * the local helper: free, but the default one (`qwen2.5:0.5b`) never closed a
+   * finished goal when measured, so it needs a bigger `cortex.model`.
+   */
+  auditModel: z.enum(["session", "small"]).default("session"),
+  /**
    * Which model distills a completed goal into a skill proposal.
    * `session` uses the model that did the work — if the user pays for good
    * infrastructure, that is the one worth writing with. `small` uses the local

@@ -13,7 +13,7 @@ terminal cerrada.
 
 - `schema.ts` — `SessionGoal`, estados, veredictos y las constantes de seguridad.
 - `tick.ts` — **funciones puras**: `decide()`, `accountTokens()`, `turnCost()`, `resume()`.
-- `auditor.ts` — el auditor independiente sobre `cortex`.
+- `auditor.ts` — el auditor independiente: con el modelo de la sesión o con `cortex`.
 - `store.ts` — un objetivo por sesión en `~/.wabisabi/goals/<sessionId>.json`.
 - `runtime.ts` — el bucle: `tickGoal`, `tickAll`, `startGoalLoop`.
 - `facts.ts` — traduce un transcript real al snapshot que consume `decide()`.
@@ -32,11 +32,11 @@ vive ahí precisamente para poder probarlo exhaustivamente sin ejecutar nada.
 
 **El agente que trabaja no tiene canal para declararse terminado.** Sólo pueden cerrar un objetivo:
 
-1. Un **auditor independiente** (el modelo pequeño) con veredicto `complete`.
+1. Un **auditor independiente** (una llamada aparte, sin el historial) con veredicto `complete`.
 2. Una **parada dura**: error del turno, presupuesto agotado, tope de continuaciones.
 
-Un agente al que le preguntas si ha terminado dice que sí. Por eso el auditor corre en otro modelo,
-ve **sólo** el objetivo y el **último** turno —ni historial ni prompts de continuación— y su
+Un agente al que le preguntas si ha terminado dice que sí. Por eso el auditor va en una llamada aparte,
+ve **sólo** el objetivo, el **último** turno y el diff —ni historial ni prompts de continuación— y su
 entrada va XML-escapada y etiquetada como datos, para que el texto que produjo el trabajo no pueda
 convencerlo por la vía de darle órdenes.
 
@@ -83,11 +83,36 @@ intacto es lo correcto, y mencionarlo empujaría al auditor a bloquear trabajo v
 - Sin ficheros cambiados se mantiene la regla estricta: ante la duda, `continue`.
 
 Medido con `qwen2.5:7b` (2026-12-27) sobre 18 casos pequeños: 17 aciertos y ningún `complete` en los
-11 que no lo merecían. El modelo por defecto (`qwen2.5:0.5b`) **no se ha medido**. Los tests fijan el
-texto del prompt, no el juicio del modelo: **si se cambia la redacción, hay que volver a medir**.
+11 que no lo merecían. Los tests fijan el texto del
+prompt, no el juicio del modelo: **si se cambia la redacción, hay que volver a medir**.
 
 `complete` significa «el diff parece hacer lo pedido», no «funciona»: nadie lo ha ejecutado. Por eso
 se revisa con `goal diff` antes de `goal apply`.
+
+### Qué modelo audita
+
+`goal.auditModel` en `config.jsonc`:
+
+| Valor | Modelo | A tener en cuenta |
+|---|---|---|
+| `session` (**default**) | el de la sesión, en una llamada aparte | gasta en cada turno, y ese gasto **no** cuenta en el presupuesto del objetivo |
+| `small` | `cortex.model` | gratis, pero con el de fábrica ningún objetivo llega a cerrarse |
+
+El auditor de sesión carga la configuración del proyecto antes de preguntar, como el turno: va a su
+proveedor y no al de otro proyecto del daemon. Pregunta siempre a **temperatura 0**, no a la del usuario. Si falla **no recurre al modelo
+pequeño**: cuenta como auditoría fallida.
+
+Medido el 2026-12-28 sobre 28 casos, 11 terminados y 17 sin terminar:
+
+| Auditor | Cierra lo terminado | Cierra algo sin terminar |
+|---|---|---|
+| `small`, `qwen2.5:0.5b` (el de fábrica) | 0/11 | 0/17 |
+| `small`, `qwen2.5:7b` | 8/11 | 0/17 |
+| `session`, `qwen2.5:7b`, temperatura del servidor | 8/11 | **1/17** |
+| `session`, `qwen2.5:7b`, temperatura 0 (tres pasadas iguales) | 8/11 | 0/17 |
+
+No se ha medido con modelos de nube. Uno que rechace `temperature: 0` dejaría el objetivo en
+«auditoría no disponible»; la salida es `small` con un `cortex.model` mayor.
 
 ## El auditor caído no conduce el bucle a ciegas
 
@@ -100,10 +125,11 @@ Esto es lo que exigía el contrato de fallos de [cortex](../cortex/DOCUMENTATION
 no distingue "el modelo no responde" de "el modelo dice que sigas" es peor que no tener auditor.
 El tope de turnos sigue aplicando aunque el auditor esté muerto.
 
-**Tiempo de espera:** una auditoría dispone de al menos 60 s (`AUDIT_TIMEOUT_MS`), aunque
+**Tiempo de espera:** con `small`, una auditoría dispone de al menos 60 s (`AUDIT_TIMEOUT_MS`), aunque
 `cortex.timeout` valga menos (3 s por defecto). Ese límite está pensado para ayudas que alguien
 espera en pantalla; con él, un auditor de 7B que tarda ~14 s acababa siempre en «auditoría no
-disponible». Si `cortex.timeout` es mayor, manda el configurado.
+disponible». Si `cortex.timeout` es mayor, manda el configurado. Con `session` rigen el límite y los
+reintentos del cliente del proveedor (120 s por intento).
 
 ## Contabilidad de tokens: snapshot, no suma
 
@@ -317,7 +343,6 @@ atrapa. Por eso son **propuestas que revisa un humano**, no skills.
 
 El default es `session` a propósito: **si el usuario paga buena infraestructura —Substratum, su
 propia key— ese es el modelo con el que merece la pena escribir**, y además ya lo eligió él.
-Juzgar `continue/complete/blocked` le sobra a un 0.5B; redactar una skill decente es otra liga.
 
 Si la llamada al modelo principal falla, se reintenta con el pequeño en vez de perder la cosecha:
 peor prosa no es nada, y el borrador dice cuál la escribió.

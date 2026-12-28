@@ -248,7 +248,7 @@ export class CortexClient {
 }
 
 /** Direct parse first, then the first balanced `{...}` block inside prose. */
-function extractJSON(raw: string): unknown | undefined {
+export function extractJSON(raw: string): unknown | undefined {
   try {
     return JSON.parse(raw);
   } catch {

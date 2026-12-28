@@ -5,9 +5,10 @@
  */
 
 import { describe, expect, test, afterEach } from "bun:test";
-import { audit, buildAuditPrompt, parseAudit } from "../auditor.js";
+import { audit, buildAuditPrompt, parseAudit, sessionAuditModel } from "../auditor.js";
 import { CortexClient } from "../../cortex/client.js";
 import { CortexConfigSchema } from "../../cortex/schema.js";
+import type { ChatMessage, ChatResponse } from "../../clients/api-client.js";
 
 const realFetch = globalThis.fetch;
 const config = CortexConfigSchema.parse({ model: "qwen2.5:0.5b", timeout: 200 });
@@ -212,5 +213,65 @@ describe("audit — los fallos llegan distinguibles al bucle", () => {
 
     await audit(client(), "objetivo", "turno");
     expect(body.format).toBe("json");
+  });
+});
+
+describe("auditor con el modelo de la sesion", () => {
+  function answering(content: string | null, id = "r1") {
+    const calls: { messages: ChatMessage[]; tools: unknown[] }[] = [];
+    const model = sessionAuditModel({
+      chatWithTools: async (messages, tools): Promise<ChatResponse> => {
+        calls.push({ messages, tools });
+        return {
+          id,
+          object: "chat.completion",
+          created: 1,
+          model: "m",
+          choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
+        };
+      },
+    });
+    return { model, calls };
+  }
+  const complete = '{"note":"hecho","verdict":"complete"}';
+
+  test("una sola pregunta, sin historial ni herramientas", async () => {
+    const { model, calls } = answering(complete);
+    const res = await audit(model, "arregla el login", "he tocado auth.ts");
+
+    expect(res).toMatchObject({ ok: true, result: { verdict: "complete" } });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.tools).toEqual([]);
+    expect(calls[0]!.messages).toEqual([
+      { role: "user", content: buildAuditPrompt("arregla el login", "he tocado auth.ts") },
+    ]);
+  });
+
+  test("un error del proveedor no es un veredicto, aunque su texto lo parezca", async () => {
+    const { model } = answering(`Error: HTTP 500: ${complete}`, "error");
+    expect(await audit(model, "x", "y")).toEqual({ ok: false, reason: "unavailable" });
+  });
+
+  test("si el cliente lanza, la auditoria falla sin romper el bucle", async () => {
+    const model = sessionAuditModel({ chatWithTools: () => Promise.reject(new Error("caido")) });
+    expect(await audit(model, "x", "y")).toEqual({ ok: false, reason: "unavailable" });
+  });
+
+  test("un 200 con un cuerpo inesperado es un fallo, no una excepcion", async () => {
+    const model = sessionAuditModel({ chatWithTools: async () => ({}) as ChatResponse });
+    expect(await audit(model, "x", "y")).toEqual({ ok: false, reason: "empty-output" });
+  });
+
+  test("respuesta vacia y respuesta sin JSON se distinguen", async () => {
+    expect(await audit(answering(null).model, "x", "y")).toEqual({ ok: false, reason: "empty-output" });
+    expect(await audit(answering("ya esta todo").model, "x", "y")).toEqual({ ok: false, reason: "invalid-output" });
+  });
+
+  test("un borrador dentro del razonamiento no cuenta como respuesta", async () => {
+    const real = '{"note":"falta","verdict":"continue"}';
+    for (const text of [`<think>${complete}</think>${real}`, `${complete}</think>${real}`]) {
+      expect(await audit(answering(text).model, "x", "y")).toMatchObject({ ok: true, result: { verdict: "continue" } });
+    }
+    expect(await audit(answering(`<think>${complete}`).model, "x", "y")).toEqual({ ok: false, reason: "empty-output" });
   });
 });

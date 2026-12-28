@@ -135,6 +135,7 @@ export function runDaemon(
           log: (m) => logger.info(m),
           // The user must find out a skill was written on their behalf.
           harvestModel: goalCfg.harvestModel,
+          auditModel: goalCfg.auditModel,
           harvestSkills: goalCfg.harvestSkills,
           autonomousTools: goalCfg.autonomousTools,
           maxTurnIterations: goalCfg.maxTurnIterations,

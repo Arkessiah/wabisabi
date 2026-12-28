@@ -5,19 +5,56 @@
  * `continue | complete | blocked`. It is the only thing besides a hard stop that
  * may end a goal.
  *
- * It runs on the small model (`cortex`), never on the working agent: an agent
- * asked whether it is finished says yes. And it sees only the objective and the
- * final turn — no conversation history and no continuation prompts, so it cannot
- * be talked into agreeing by the same text that produced the work.
+ * It is never asked inside the working conversation: an agent asked whether it is
+ * finished says yes. The default is the session's model in a separate call, and
+ * `goal.auditModel: "small"` uses the local helper. Either way it sees only the
+ * objective, the final turn and the diff — no conversation history and no
+ * continuation prompts, so it cannot be talked into agreeing by the same text
+ * that produced the work.
  *
  * The reason `CortexResult` had to distinguish its failures first: an auditor
  * that cannot tell "the model is unreachable" from "the model said continue"
  * drives the loop blind.
  */
 
-import type { CortexClient } from "../cortex/client.js";
+import type { ApiClient } from "../clients/api-client.js";
+import { extractJSON, type CortexClient } from "../cortex/client.js";
 import type { AuditOutcome } from "./tick.js";
 import { GoalVerdictSchema, type AuditResult } from "./schema.js";
+
+/** Whoever answers the audit. The small helper is one; `sessionAuditModel` wraps the other. */
+export type AuditModel = Pick<CortexClient, "generateJSON">;
+
+/**
+ * The model that did the work, asked in a separate call with none of its history.
+ *
+ * `ApiClient` reports a failure as an answer whose id is "error". Reading that
+ * text as a verdict would drive the loop on a dead provider, so it is told apart
+ * here. Its own timeout and retries apply. No extra output cap: a model that
+ * thinks first would spend the cap and answer nothing.
+ */
+export function sessionAuditModel(client: Pick<ApiClient, "chatWithTools">): AuditModel {
+  return {
+    async generateJSON(prompt) {
+      let response;
+      try {
+        response = await client.chatWithTools([{ role: "user", content: prompt }], []);
+      } catch (error) {
+        return { ok: false, failure: "unavailable", detail: error instanceof Error ? error.message : String(error) };
+      }
+      const text = response.choices?.[0]?.message?.content ?? "";
+      if (response.id === "error") return { ok: false, failure: "unavailable", detail: text };
+
+      // Reasoning may hold a draft of the JSON; only what follows it is the answer.
+      // Some servers drop the opening tag, and a cut answer never closes it.
+      const answer = (text.split("</think>").pop() ?? "").replace(/<think>[\s\S]*$/, "").trim();
+      if (!answer) return { ok: false, failure: "empty-output" };
+      const value = extractJSON(answer);
+      if (value === undefined) return { ok: false, failure: "invalid-output", detail: "no se pudo parsear JSON" };
+      return { ok: true, value: value as never, truncatedInput: false };
+    },
+  };
+}
 
 /** Room for the objective and the turn; the rest is instructions. */
 const MAX_TURN_CHARS = 4_000;
@@ -150,7 +187,7 @@ export function parseAudit(value: unknown): AuditResult | null {
  * reason, which the tick turns into the tolerance streak.
  */
 export async function audit(
-  client: CortexClient,
+  client: AuditModel,
   objective: string,
   lastTurn: string,
   options: { signal?: AbortSignal; changes?: ChangeEvidence } = {},
