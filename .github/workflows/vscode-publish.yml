@@ -87,7 +87,7 @@ jobs:
       # marketplace publish is skipped (no VSCE_PAT) or rate-limited.
       - name: Attach VSIX to GitHub Release
         if: startsWith(github.ref, 'refs/tags/vscode-v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: packages/vscode/wabisabi-ai.vsix
           name: VS Code Extension ${{ github.ref_name }}
