@@ -9,7 +9,7 @@
 import type { WabiSabiConfig } from "./config";
 import { readStoredAuth, jwtExp } from "./auth-store";
 import { getFreshToken } from "./token-refresh";
-import { PrivacyBlockedError, runsInOllamaCloud, type PrivacyGuard } from "./privacy";
+import { LOCAL_STRATEGY, PrivacyBlockedError, runsInOllamaCloud, type PrivacyGuard } from "./privacy";
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -45,6 +45,7 @@ export class ProviderManager {
   async resolve(): Promise<ResolvedProvider> {
     const strategy = this.config.strategy;
     if (this.config.isLocalOnly()) return this.resolveLocalOnly(strategy);
+    if (strategy === "local") return this.resolveLocalStrategy();
     const auth = this.readAuthToken();
 
     // Cloud-first strategies
@@ -71,16 +72,14 @@ export class ProviderManager {
     }
 
     // Local-first strategies (default)
-    if (strategy === "local" || strategy === "hybrid-local-first" || strategy === "cluster" || strategy === "hybrid-full") {
+    if (strategy === "hybrid-local-first" || strategy === "cluster" || strategy === "hybrid-full") {
       const ollamaOk = await this.checkOllama(this.config.ollamaUrl);
       if (ollamaOk) {
         return this.ollama(this.config.ollamaUrl);
       }
-      // Fallback to Substratum (unless pure local)
-      if (strategy !== "local") {
-        if (this.config.substratumEnabled || auth.bearerToken) {
-          return this.substratum(auth);
-        }
+      // Fallback to Substratum
+      if (this.config.substratumEnabled || auth.bearerToken) {
+        return this.substratum(auth);
       }
     }
 
@@ -100,6 +99,16 @@ export class ProviderManager {
     }
 
     return this.substratum(auth);
+  }
+
+  /** The "local" strategy is offered as "Ollama only": without Ollama it is an error. */
+  private async resolveLocalStrategy(): Promise<ResolvedProvider> {
+    const url = this.config.ollamaUrl;
+    if (await this.checkOllama(url)) return this.ollama(url);
+    throw new PrivacyBlockedError(
+      `only Ollama can answer, and it is not running at ${url}. Start it (ollama serve) or change the strategy`,
+      LOCAL_STRATEGY,
+    );
   }
 
   /** Under "local" there is no fallback: Ollama or an error, and Substratum is not even probed. */
@@ -146,18 +155,33 @@ export class ProviderManager {
 
   /**
    * Substratum whatever the strategy: for features that only it offers (the
-   * Oracle), where falling back to Ollama would make no sense.
+   * Oracle), where falling back to Ollama would make no sense. The "local" privacy
+   * level still applies.
    */
   substratumProvider(): ResolvedProvider {
-    return this.substratum(this.readAuthToken());
+    return this.substratum(this.readAuthToken(), this.guardFor("substratum", this.config.substratumUrl));
   }
 
-  private substratum(auth: { apiKey?: string; bearerToken?: string }): ResolvedProvider {
+  /** The strategy can change to "local" while a chat is connected here. */
+  private chatGuard(url: string): PrivacyGuard {
+    const guard = this.guardFor("substratum", url);
+    return (model) => {
+      guard(model);
+      if (this.config.strategy === "local") {
+        throw new PrivacyBlockedError("the chat cannot use Substratum", LOCAL_STRATEGY);
+      }
+    };
+  }
+
+  private substratum(
+    auth: { apiKey?: string; bearerToken?: string },
+    guard = this.chatGuard(this.config.substratumUrl),
+  ): ResolvedProvider {
     const url = this.config.substratumUrl;
     return {
       type: "substratum",
       baseUrl: url,
-      guard: this.guardFor("substratum", url),
+      guard,
       ...auth,
       tokenProvider: auth.bearerToken ? (force) => this.freshToken(url, force) : undefined,
     };

@@ -6,10 +6,14 @@
  * own for it, so there is one place to look.
  */
 
-/** A request the "local" level does not allow. Nothing was sent. */
+const LOCAL_LEVEL = `privacy is "local" (~/.wabisabi/config.jsonc or this project's)`;
+/** Unlike the level, the strategy is about who answers the chat: the Oracle ignores it. */
+export const LOCAL_STRATEGY = 'the provider strategy is "local"';
+
+/** A request that "local", the level or the strategy, does not allow. Nothing was sent. */
 export class PrivacyBlockedError extends Error {
-  constructor(what: string) {
-    super(`Blocked: privacy is "local" (~/.wabisabi/config.jsonc or this project's), so ${what}.`);
+  constructor(what: string, reason = LOCAL_LEVEL) {
+    super(`Blocked: ${reason}, so ${what}.`);
     this.name = "PrivacyBlockedError";
   }
 }

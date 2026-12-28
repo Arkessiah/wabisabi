@@ -198,6 +198,51 @@ describe("a client already connected to Substratum", () => {
   });
 });
 
+describe('the "local" strategy, with privacy at "hybrid"', () => {
+  beforeEach(() => {
+    setPrivacy(home, "hybrid");
+    settings.providerStrategy = "local";
+  });
+
+  it("uses Ollama", async () => {
+    await chat().service.sendMessage(SECRET);
+    assert.equal(sent(ollama), 1);
+    assert.deepEqual(substratum.requests, []);
+  });
+
+  it("without Ollama is an error, in the chat and in the model list", async () => {
+    ollama.stop();
+    await assert.rejects(chat().service.sendMessage(SECRET), /^Error: Blocked: the provider strategy is "local".*not running/);
+    assert.match((await listProviderModels(config())).error!, /strategy is "local"/);
+    assert.deepEqual(substratum.requests, []);
+  });
+
+  it("control: hybrid-local-first without Ollama does go to Substratum", async () => {
+    settings.providerStrategy = "hybrid-local-first";
+    ollama.stop();
+    await chat().service.sendMessage(SECRET);
+    assert.equal(sent(substratum), 1);
+  });
+
+  it("a chat already on Substratum moves to Ollama", async () => {
+    settings.providerStrategy = "cloud";
+    const { service } = chat();
+    await service.sendMessage("hello");
+    const before = substratum.requests.length;
+    assert.ok(before > 0);
+    settings.providerStrategy = "local";
+    await service.sendMessage(SECRET);
+    assert.equal(sent(ollama), 1);
+    assert.equal(substratum.requests.length, before);
+  });
+
+  it("the Oracle still works: only Substratum has it", async () => {
+    const provider = new ProviderManager(config()).substratumProvider();
+    await askOracle(new LLMClient({ ...provider, model: "m" }), SECRET).catch(() => {}); // the fake has no Oracle answer
+    assert.equal(sent(substratum), 1);
+  });
+});
+
 describe("subagents", () => {
   it("one started by a chat on Substratum is stopped when local is set", async () => {
     setPrivacy(home, "hybrid");
