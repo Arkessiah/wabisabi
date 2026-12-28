@@ -40,6 +40,8 @@ import {
   listModels,
   logout,
 } from "@/lib/api";
+import { CommandBlock } from "@/components/command-block";
+import { CLI_INSTALL, EXTENSION_GUIDE_URL, EXTENSION_INSTALL } from "@/lib/install";
 
 // ── Types ─────────────────────────────────────────────
 
@@ -240,7 +242,7 @@ function OverviewTab({ account, models, usage }: { account: BillingAccount | nul
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
             { icon: Download, label: "Download CLI", desc: "Install terminal agent", color: "#F97316", href: "/#install" },
-            { icon: Monitor, label: "VS Code Extension", desc: "Install plugin", color: "#8B5CF6", href: "https://marketplace.visualstudio.com/items?itemName=wabisabi.wabisabi-ai" },
+            { icon: Monitor, label: "VS Code Extension", desc: "Build from source", color: "#8B5CF6", href: EXTENSION_GUIDE_URL },
             { icon: CreditCard, label: "Buy Credits", desc: "Add funds to account", color: "#22c55e", href: "/dashboard?tab=billing" },
             { icon: Key, label: "API Keys", desc: "Manage access tokens", color: "#64748b", href: "/dashboard?tab=keys" },
           ].map((action, i) => (
@@ -447,18 +449,8 @@ function DownloadsTab() {
           <h3 className="text-lg font-semibold text-slate-800">Terminal CLI</h3>
         </div>
         <p className="text-sm text-slate-500 mb-4">AI coding agent for your terminal. Supports macOS, Linux, and Windows.</p>
-        <div className="bg-slate-50 rounded-lg p-4 border border-slate-200 mb-4">
-          <p className="text-xs text-slate-500 font-mono mb-2">macOS / Linux</p>
-          <code className="text-sm text-slate-800 font-mono">curl -fsSL https://wabisabi.dev/install.sh | bash</code>
-        </div>
-        <div className="bg-slate-50 rounded-lg p-4 border border-slate-200 mb-4">
-          <p className="text-xs text-slate-500 font-mono mb-2">Windows (PowerShell)</p>
-          <code className="text-sm text-slate-800 font-mono">iwr https://wabisabi.dev/install.ps1 -useb | iex</code>
-        </div>
-        <div className="bg-slate-50 rounded-lg p-4 border border-slate-200">
-          <p className="text-xs text-slate-500 font-mono mb-2">npm (all platforms)</p>
-          <code className="text-sm text-slate-800 font-mono">npm install -g @wabisabi/cli</code>
-        </div>
+        <p className="text-xs text-slate-500 font-mono mb-2">Requires Bun</p>
+        <CommandBlock label="CLI install commands" commands={CLI_INSTALL} />
       </div>
 
       <div className="p-6 rounded-xl bg-white border border-slate-200 shadow-md">
@@ -467,17 +459,18 @@ function DownloadsTab() {
           <h3 className="text-lg font-semibold text-slate-800">VS Code Extension</h3>
         </div>
         <p className="text-sm text-slate-500 mb-4">AI chat sidebar, inline completions, and task tracking inside VS Code.</p>
-        <div className="bg-slate-50 rounded-lg p-4 border border-slate-200 mb-4">
-          <code className="text-sm text-slate-800 font-mono">ext install wabisabi.wabisabi-ai</code>
+        <p className="text-xs text-slate-500 font-mono mb-2">From the wabisabi folder, after bun install</p>
+        <div className="mb-4">
+          <CommandBlock label="extension install commands" commands={EXTENSION_INSTALL} />
         </div>
         <a
-          href="https://marketplace.visualstudio.com/items?itemName=wabisabi.wabisabi-ai"
+          href={EXTENSION_GUIDE_URL}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[#8B5CF6] text-white text-sm font-medium hover:bg-[#7c3aed] transition-colors"
         >
           <Monitor className="w-4 h-4" />
-          Open in Marketplace
+          Build from source
         </a>
       </div>
     </div>
@@ -650,7 +643,7 @@ function DashboardContent() {
               <Terminal className="w-4 h-4 text-slate-400 group-hover:text-[#F97316]" />
               {sidebarOpen && <span className="text-sm text-slate-300 group-hover:text-white">Download CLI</span>}
             </a>
-            <a href="https://marketplace.visualstudio.com/items?itemName=wabisabi.wabisabi-ai" target="_blank" rel="noopener noreferrer" className={`flex items-center gap-3 p-2.5 rounded-lg hover:bg-slate-700 transition-colors group ${!sidebarOpen ? "justify-center" : ""}`}>
+            <a href={EXTENSION_GUIDE_URL} target="_blank" rel="noopener noreferrer" className={`flex items-center gap-3 p-2.5 rounded-lg hover:bg-slate-700 transition-colors group ${!sidebarOpen ? "justify-center" : ""}`}>
               <Monitor className="w-4 h-4 text-slate-400 group-hover:text-[#8B5CF6]" />
               {sidebarOpen && <span className="text-sm text-slate-300 group-hover:text-white">VS Code Extension</span>}
             </a>

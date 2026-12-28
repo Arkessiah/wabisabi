@@ -17,7 +17,7 @@ subagents and keep persistent memory per user and team. Models are local
 
 ## Product
 - [Home](${SITE_URL}): overview of the platform, the agents and the token economy.
-- [Installation](${SITE_URL}/#install): CLI requirements (Bun or Node.js 18+) and the VS Code extension (VS Code 1.85+).
+- [Installation](${SITE_URL}/#install): from source; the CLI requires Bun and the extension VS Code 1.85+.
 - [Features](${SITE_URL}/#features): agents and subagents, workflows, team and user memory, distributed computing, model routing.
 - [Token economy](${SITE_URL}/#economy): buy tokens, earn them by contributing CPU/GPU compute, sell unused tokens, Gold status.
 - [Pricing](${SITE_URL}/#pricing): plans.

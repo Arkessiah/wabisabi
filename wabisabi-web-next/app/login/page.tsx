@@ -291,23 +291,6 @@ export default function LoginPage() {
                 </div>
               ))}
             </div>
-
-            <div className="mt-12 flex items-center gap-4">
-              <div className="flex -space-x-2">
-                {[1, 2, 3, 4].map((i) => (
-                  <div
-                    key={i}
-                    className="w-10 h-10 rounded-full bg-[#F97316] border-2 border-[#0f172a] flex items-center justify-center text-white text-sm font-medium"
-                  >
-                    {i}
-                  </div>
-                ))}
-              </div>
-              <div className="text-slate-400">
-                <span className="text-white font-semibold">2,500+</span>{" "}
-                developers trust us
-              </div>
-            </div>
           </div>
         </div>
       </div>

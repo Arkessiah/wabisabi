@@ -16,7 +16,7 @@ const faqs = [
   },
   {
     q: "What do I need to run Wabi-Sabi?",
-    a: "The CLI requires Bun or Node.js 18+. The VS Code extension requires VS Code 1.85 or later. Both need either Ollama for local models or a Substratum account for cloud models.",
+    a: "The CLI requires Bun. The VS Code extension requires VS Code 1.85 or later. Both need either Ollama for local models or a Substratum account for cloud models.",
   },
   {
     q: "What can the coding agents do?",

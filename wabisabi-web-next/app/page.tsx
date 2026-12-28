@@ -25,11 +25,12 @@ import {
   Cuboid,
   Download,
   Monitor,
-  Copy,
-  Check,
 } from "lucide-react";
 import { FriendlyBot } from "@/components/ui/logo";
 import { FaqSection } from "@/components/faq";
+import { CommandBlock } from "@/components/command-block";
+import { CLI_INSTALL, EXTENSION_GUIDE_URL, EXTENSION_INSTALL } from "@/lib/install";
+import { REPO_URL } from "@/lib/site";
 
 const features = [
   {
@@ -76,11 +77,13 @@ const features = [
   },
 ];
 
+// Facts that can be checked in the repo. The tool count is the number of
+// toolRegistry.register() calls in packages/terminal/src/index.ts.
 const stats = [
-  { value: "50K+", label: "Active Users" },
-  { value: "99.9%", label: "Uptime" },
-  { value: "100B+", label: "Tokens Processed" },
-  { value: "500+", label: "Models Available" },
+  { value: "3", label: "Agents: Build, Plan, Search" },
+  { value: "13", label: "Built-in tools" },
+  { value: "3", label: "Platforms tested: macOS, Linux, Windows" },
+  { value: "MIT", label: "Open source" },
 ];
 
 const pricingPlans = [
@@ -163,39 +166,10 @@ const slides = [
   },
 ];
 
-type Platform = "macOS" | "Linux" | "Windows";
-
-const platformCommands: Record<Platform, { primary: string; secondary: string; secondaryLabel: string }> = {
-  macOS: {
-    primary: "curl -fsSL https://wabisabi.dev/install.sh | bash",
-    secondary: "brew install wabisabi",
-    secondaryLabel: "Option 2: Homebrew",
-  },
-  Linux: {
-    primary: "curl -fsSL https://wabisabi.dev/install.sh | bash",
-    secondary: "npm install -g @wabisabi/cli",
-    secondaryLabel: "Option 2: npm / bun",
-  },
-  Windows: {
-    primary: "npm install -g @wabisabi/cli",
-    secondary: "iwr https://wabisabi.dev/install.ps1 -useb | iex",
-    secondaryLabel: "Option 2: PowerShell script",
-  },
-};
-
 export default function HomePage() {
   const [hoveredFeature, setHoveredFeature] = useState<number | null>(null);
   const [currentSlide, setCurrentSlide] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [platform, setPlatform] = useState<Platform>("macOS");
-
-  const copyCmd = (cmd: string) => {
-    navigator.clipboard.writeText(cmd);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
   const nextSlide = () => {
     setCurrentSlide((prev) => (prev + 1) % slides.length);
   };
@@ -351,15 +325,13 @@ export default function HomePage() {
                   Install CLI
                   <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                 </Link>
-                <a
-                  href="https://marketplace.visualstudio.com/items?itemName=wabisabi.wabisabi-ai"
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <Link
+                  href="#install"
                   className="px-8 py-4 rounded-xl bg-white text-slate-700 font-medium flex items-center gap-2 hover:bg-slate-50 transition-all shadow-md border border-slate-200"
                 >
                   <Monitor className="w-5 h-5 text-[#8B5CF6]" />
                   VS Code Extension
-                </a>
+                </Link>
               </div>
             </div>
 
@@ -380,32 +352,15 @@ export default function HomePage() {
                   </span>
                 </div>
                 <div className="p-6 font-mono text-sm text-left bg-[#1e293b]">
-                  <div className="flex gap-2 mb-2">
+                  <div className="text-slate-400"># Plan a task</div>
+                  <div className="flex gap-2 mb-4">
                     <span className="text-[#F97316]">$</span>
-                    <span className="text-slate-100">
-                      wabi-sabi init --project my-app
-                    </span>
+                    <span className="text-slate-100">wabisabi agent plan</span>
                   </div>
-                  <div className="text-[#8B5CF6] mb-4">
-                    ✓ Initializing Wabi-Sabi project...
-                  </div>
-                  <div className="flex gap-2 mb-2">
+                  <div className="text-slate-400"># Work in interactive mode</div>
+                  <div className="flex gap-2 mb-4">
                     <span className="text-[#F97316]">$</span>
-                    <span className="text-slate-100">
-                      wabi-sabi use deepseek-coder
-                    </span>
-                  </div>
-                  <div className="text-[#8B5CF6] mb-4">
-                    ✓ Model loaded (DeepSeek Coder 33B)
-                  </div>
-                  <div className="flex gap-2 mb-2">
-                    <span className="text-[#F97316]">$</span>
-                    <span className="text-slate-100">
-                      wabi-sabi chat --interactive
-                    </span>
-                  </div>
-                  <div className="text-[#8B5CF6]">
-                    ✓ Connected. Ready for input...
+                    <span className="text-slate-100">wabisabi interactive</span>
                   </div>
                   <div className="flex gap-2 mt-4">
                     <span className="text-[#8B5CF6]">❯</span>
@@ -438,7 +393,7 @@ export default function HomePage() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
             {stats.map((stat, index) => (
               <div key={index} className="text-center">
-                <div className="text-4xl md:text-5xl font-bold bg-gradient-to-r from-white to-[#F97316] bg-clip-text text-transparent mb-2">
+                <div className="text-4xl md:text-5xl font-bold text-slate-800 mb-2">
                   {stat.value}
                 </div>
                 <div className="text-slate-500">{stat.label}</div>
@@ -455,7 +410,7 @@ export default function HomePage() {
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#F97316]/20 border border-[#F97316]/30 mb-4">
               <span className="w-2 h-2 rounded-full bg-[#F97316] animate-pulse" />
               <span className="text-sm text-[#F97316] font-medium">
-                Get Started in 30 seconds
+                Install from source
               </span>
             </div>
             <h2 className="text-3xl font-bold text-white mb-2">
@@ -475,60 +430,16 @@ export default function HomePage() {
               </div>
               <div className="p-5">
                 <p className="text-sm text-slate-400 mb-4">
-                  Full-featured AI coding agent in your terminal. Autonomous agents, 11 tools, memory system.
+                  Full-featured AI coding agent in your terminal. Autonomous agents, 13 tools, memory system.
                 </p>
 
-                {/* Platform tabs */}
-                <div className="flex gap-1 mb-4 bg-[#0f172a] rounded-lg p-1 border border-slate-700">
-                  {(["macOS", "Linux", "Windows"] as Platform[]).map((p) => (
-                    <button
-                      key={p}
-                      onClick={() => setPlatform(p)}
-                      className={`flex-1 py-2 px-3 rounded-md text-xs font-medium transition-all ${
-                        platform === p
-                          ? "bg-[#F97316] text-white"
-                          : "text-slate-400 hover:text-slate-200"
-                      }`}
-                    >
-                      {p}
-                    </button>
-                  ))}
-                </div>
-
                 <div className="mb-4">
-                  <p className="text-xs text-slate-500 font-mono mb-2">
-                    {platform === "Windows" ? "Option 1: npm (requires Node.js)" : "Option 1: Quick install"}
-                  </p>
-                  <div className="flex items-center gap-2 bg-[#0f172a] rounded-lg px-4 py-3 border border-slate-700 group">
-                    <span className="text-[#F97316] font-mono text-sm">{platform === "Windows" ? ">" : "$"}</span>
-                    <code className="text-slate-300 text-sm font-mono flex-1 break-all">{platformCommands[platform].primary}</code>
-                    <button
-                      onClick={() => copyCmd(platformCommands[platform].primary)}
-                      className="text-slate-500 hover:text-[#F97316] transition-colors flex-shrink-0"
-                      title="Copy"
-                    >
-                      {copied ? <Check className="w-4 h-4 text-[#22c55e]" /> : <Copy className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="mb-4">
-                  <p className="text-xs text-slate-500 font-mono mb-2">{platformCommands[platform].secondaryLabel}</p>
-                  <div className="flex items-center gap-2 bg-[#0f172a] rounded-lg px-4 py-3 border border-slate-700">
-                    <span className="text-[#F97316] font-mono text-sm">{platform === "Windows" ? ">" : "$"}</span>
-                    <code className="text-slate-300 text-sm font-mono flex-1 break-all">{platformCommands[platform].secondary}</code>
-                    <button
-                      onClick={() => copyCmd(platformCommands[platform].secondary)}
-                      className="text-slate-500 hover:text-[#F97316] transition-colors flex-shrink-0"
-                      title="Copy"
-                    >
-                      {copied ? <Check className="w-4 h-4 text-[#22c55e]" /> : <Copy className="w-4 h-4" />}
-                    </button>
-                  </div>
+                  <p className="text-xs text-slate-400 font-mono mb-2">macOS, Linux and Windows</p>
+                  <CommandBlock label="CLI install commands" commands={CLI_INSTALL} />
                 </div>
 
                 <a
-                  href="https://github.com/Arkessiah/wabisabi"
+                  href={REPO_URL}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-full py-3 rounded-lg bg-slate-800 text-slate-300 text-sm font-medium flex items-center justify-center gap-2 hover:bg-slate-700 transition-colors border border-slate-600"
@@ -551,45 +462,18 @@ export default function HomePage() {
                 </p>
 
                 <div className="mb-4">
-                  <p className="text-xs text-slate-500 font-mono mb-2">From VS Code</p>
-                  <div className="bg-[#0f172a] rounded-lg px-4 py-3 border border-slate-700">
-                    <code className="text-slate-300 text-sm font-mono">ext install wabisabi.wabisabi-ai</code>
-                  </div>
-                </div>
-
-                <div className="mb-4">
-                  <p className="text-xs text-slate-500 font-mono mb-2">Or search in Extensions panel</p>
-                  <div className="bg-[#0f172a] rounded-lg px-4 py-3 border border-slate-700 flex items-center gap-3">
-                    <span className="text-slate-500 text-sm">Search:</span>
-                    <code className="text-[#8B5CF6] text-sm font-mono">WabiSabi AI</code>
-                  </div>
-                </div>
-
-                <div className="bg-[#0f172a] rounded-lg p-4 border border-slate-700 mb-5">
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-[#F97316] to-[#8B5CF6] flex items-center justify-center text-white text-lg font-bold flex-shrink-0">
-                      W
-                    </div>
-                    <div>
-                      <p className="text-white text-sm font-medium">WabiSabi AI</p>
-                      <p className="text-slate-500 text-xs">AI coding agent for VS Code</p>
-                      <div className="flex items-center gap-3 mt-1">
-                        <span className="text-xs text-[#22c55e]">v0.1.0</span>
-                        <span className="text-xs text-slate-600">|</span>
-                        <span className="text-xs text-slate-500">wabisabi</span>
-                      </div>
-                    </div>
-                  </div>
+                  <p className="text-xs text-slate-400 font-mono mb-2">From the wabisabi folder, after bun install</p>
+                  <CommandBlock label="extension install commands" commands={EXTENSION_INSTALL} />
                 </div>
 
                 <a
-                  href="https://marketplace.visualstudio.com/items?itemName=wabisabi.wabisabi-ai"
+                  href={EXTENSION_GUIDE_URL}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-full py-3 rounded-lg bg-[#8B5CF6] text-white text-sm font-medium flex items-center justify-center gap-2 hover:bg-[#7c3aed] transition-colors"
                 >
                   <Monitor className="w-4 h-4" />
-                  Open in VS Code Marketplace
+                  Build from source
                 </a>
               </div>
             </div>
@@ -598,7 +482,7 @@ export default function HomePage() {
           {/* Requirements note */}
           <div className="mt-6 text-center">
             <p className="text-xs text-slate-500">
-              CLI requires <span className="text-slate-400">Bun</span> or <span className="text-slate-400">Node.js 18+</span>.
+              CLI requires <span className="text-slate-400">Bun</span>.
               VS Code extension requires <span className="text-slate-400">VS Code 1.85+</span>.
               Both need <span className="text-slate-400">Ollama</span> (local) or a <span className="text-slate-400">Substratum</span> account (cloud).
             </p>
@@ -823,56 +707,6 @@ export default function HomePage() {
               </div>
             </div>
           </div>
-
-          {/* Token Stats - Terminal Style */}
-          <div className="mt-8 grid grid-cols-2 lg:grid-cols-4 gap-4">
-            {[
-              {
-                label: "Market Cap",
-                value: "$2.4M",
-                change: "+12%",
-                color: "#22c55e",
-              },
-              {
-                label: "Daily Volume",
-                value: "45K",
-                change: "+8%",
-                color: "#22c55e",
-              },
-              {
-                label: "Active Miners",
-                value: "1.2K",
-                change: "+15%",
-                color: "#22c55e",
-              },
-              {
-                label: "Gold Holders",
-                value: "342",
-                change: "+5%",
-                color: "#F97316",
-              },
-            ].map((stat, index) => (
-              <div
-                key={index}
-                className="p-4 rounded-lg bg-[#0f172a] border border-slate-700"
-              >
-                <p className="text-xs text-slate-500 font-mono mb-1">
-                  {stat.label}
-                </p>
-                <div className="flex items-end justify-between">
-                  <span className="text-xl font-bold text-white">
-                    {stat.value}
-                  </span>
-                  <span
-                    className="text-xs font-mono"
-                    style={{ color: stat.color }}
-                  >
-                    {stat.change}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
         </div>
       </section>
 
@@ -980,7 +814,7 @@ export default function HomePage() {
                 Ready to code with AI?
               </h2>
               <p className="text-slate-500 mb-8 max-w-xl mx-auto">
-                Install WabiSabi in under 30 seconds. Works with Ollama (free, local)
+                Install WabiSabi from source. Works with Ollama (free, local)
                 or Substratum (cloud). No credit card required.
               </p>
               <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
@@ -991,15 +825,13 @@ export default function HomePage() {
                   <Download className="w-5 h-5" />
                   Install CLI
                 </Link>
-                <a
-                  href="https://marketplace.visualstudio.com/items?itemName=wabisabi.wabisabi-ai"
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <Link
+                  href="#install"
                   className="px-8 py-4 rounded-xl bg-[#8B5CF6] text-white font-medium hover:bg-[#7c3aed] transition-colors shadow-lg shadow-[#8B5CF6]/30 flex items-center gap-2"
                 >
                   <Monitor className="w-5 h-5" />
                   VS Code Extension
-                </a>
+                </Link>
                 <Link
                   href="/login"
                   className="px-8 py-4 rounded-xl bg-white text-slate-700 font-medium hover:bg-slate-50 transition-colors shadow-md border border-slate-200"
@@ -1048,7 +880,7 @@ export default function HomePage() {
                 Dashboard
               </Link>
               <a
-                href="https://github.com/Arkessiah/wabisabi"
+                href={REPO_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-sm text-slate-600 hover:text-[#F97316] transition-colors font-medium"
