@@ -26,6 +26,10 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      # Has to match engines.vscode, the oldest VS Code the extension supports:
+      # vsce refuses to package it with newer types. Raise the two together.
+      - dependency-name: "@types/vscode"
 
   # GitHub Actions (if any)
   - package-ecosystem: "github-actions"
