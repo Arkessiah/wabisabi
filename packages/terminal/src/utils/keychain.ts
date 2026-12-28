@@ -194,14 +194,15 @@ export function deleteKeychainPassword(
 
 /**
  * Check if OS keychain is available on this system.
- * @returns true if keychain commands are available
+ * @returns true if the keychain can be used (on macOS, there is a default keychain)
  */
 export function isKeychainAvailable(): boolean {
   try {
     const os = platform();
 
     if (os === "darwin") {
-      execFileSync("which", ["security"], { stdio: "ignore" });
+      // Without a default keychain, storing a key opens a system dialog that offers to reset it
+      execFileSync("security", ["default-keychain"], { stdio: "ignore" });
       return true;
     } else if (os === "linux") {
       execFileSync("which", ["secret-tool"], { stdio: "ignore" });

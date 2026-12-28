@@ -1,21 +1,47 @@
 import { describe, test, expect } from "bun:test";
-import { platform } from "os";
+import { mkdtempSync, rmSync } from "fs";
+import { platform, tmpdir } from "os";
+import { join } from "path";
 import { isKeychainAvailable } from "../keychain";
+
+const KEYCHAIN_MODULE = join(import.meta.dir, "../keychain.ts");
+
+function hasDefaultKeychain(): boolean {
+  return Bun.spawnSync(["security", "default-keychain"]).exitCode === 0;
+}
 
 describe("Keychain Integration (ALTA-1)", () => {
   test("isKeychainAvailable should detect platform", () => {
     const available = isKeychainAvailable();
     const os = platform();
 
-    // On macOS, security command should be available
+    // On macOS, it depends on having a default keychain (a temporary HOME has none)
     // On Linux, secret-tool may or may not be installed
     // On Windows, powershell should be available
     // Test just verifies no crash and returns boolean
     expect(typeof available).toBe("boolean");
 
     if (os === "darwin") {
-      // macOS should have security command
-      expect(available).toBe(true);
+      expect(available).toBe(hasDefaultKeychain());
+    }
+  });
+
+  test("isKeychainAvailable is false on macOS without a default keychain", () => {
+    if (platform() !== "darwin") return;
+
+    const home = mkdtempSync(join(tmpdir(), "wabisabi-no-keychain-"));
+    try {
+      const { stdout } = Bun.spawnSync({
+        cmd: [
+          process.execPath,
+          "-e",
+          `import { isKeychainAvailable } from ${JSON.stringify(KEYCHAIN_MODULE)}; console.log(isKeychainAvailable());`,
+        ],
+        env: { ...process.env, HOME: home },
+      });
+      expect(stdout.toString().trim()).toBe("false");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
     }
   });
 

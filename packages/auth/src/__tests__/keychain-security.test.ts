@@ -1,6 +1,14 @@
 import { describe, test, expect } from "bun:test";
 import { isKeychainAvailable, getOrCreateEncryptionKey, deleteKeychainPassword } from "../utils/keychain";
-import { platform } from "os";
+import { mkdtempSync, rmSync } from "fs";
+import { platform, tmpdir } from "os";
+import { join } from "path";
+
+const KEYCHAIN_MODULE = join(import.meta.dir, "../utils/keychain.ts");
+
+function hasDefaultKeychain(): boolean {
+  return Bun.spawnSync(["security", "default-keychain"]).exitCode === 0;
+}
 
 describe("Keychain Integration (ALTA-1)", () => {
   const TEST_SERVICE = "com.wabisabi.auth.test";
@@ -10,13 +18,32 @@ describe("Keychain Integration (ALTA-1)", () => {
     const os = platform();
     const available = isKeychainAvailable();
 
-    // macOS should have security command
+    // A test run with a temporary HOME has no keychain
     if (os === "darwin") {
-      expect(available).toBe(true);
+      expect(available).toBe(hasDefaultKeychain());
     }
 
     // Function should return boolean
     expect(typeof available).toBe("boolean");
+  });
+
+  test("isKeychainAvailable is false on macOS without a default keychain", () => {
+    if (platform() !== "darwin") return;
+
+    const home = mkdtempSync(join(tmpdir(), "wabisabi-no-keychain-"));
+    try {
+      const { stdout } = Bun.spawnSync({
+        cmd: [
+          process.execPath,
+          "-e",
+          `import { isKeychainAvailable } from ${JSON.stringify(KEYCHAIN_MODULE)}; console.log(isKeychainAvailable());`,
+        ],
+        env: { ...process.env, HOME: home },
+      });
+      expect(stdout.toString().trim()).toBe("false");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   test("getOrCreateEncryptionKey should generate random 32-byte keys", () => {
