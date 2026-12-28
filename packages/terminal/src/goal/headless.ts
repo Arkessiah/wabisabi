@@ -211,6 +211,7 @@ export async function runHeadlessTurn(
 
       const result = await toolRegistry.execute(name, args, {
         projectRoot: options.projectRoot ?? session.projectRoot,
+        privacyRoot: session.projectRoot,
         sessionId: session.id,
         ...(options.signal ? { abort: options.signal } : {}),
       });

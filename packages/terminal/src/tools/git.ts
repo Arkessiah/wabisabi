@@ -10,6 +10,7 @@ import { spawn } from "child_process";
 import { existsSync } from "fs";
 import { join, resolve } from "path";
 import { z } from "zod";
+import { isLocalOnly } from "../services/privacy-gate.js";
 import { defineTool, validatePathWithinProject } from "./index.js";
 
 const TIMEOUT = 30_000;
@@ -54,6 +55,7 @@ function runGit(
   args: string[],
   cwd: string,
   timeout = TIMEOUT,
+  offline = false,
 ): Promise<{ stdout: string; stderr: string; code: number }> {
   return new Promise((resolve) => {
     const stdout: Buffer[] = [];
@@ -61,6 +63,9 @@ function runGit(
 
     const proc = spawn("git", args, {
       cwd,
+      // No protocol allowed: `remote update`, submodules or a partial clone that
+      // fetches what it lacks also use the network. Hooks can still do it on their own.
+      env: offline ? { ...process.env, GIT_ALLOW_PROTOCOL: "" } : process.env,
       stdio: ["ignore", "pipe", "pipe"],
     });
 
@@ -262,7 +267,7 @@ export const gitTool = defineTool("git", {
         };
     }
 
-    const result = await runGit(gitArgs, cwd, timeout);
+    const result = await runGit(gitArgs, cwd, timeout, isLocalOnly(undefined, ctx.privacyRoot ?? cwd));
     const output = (result.stdout + result.stderr).trim();
 
     return {

@@ -23,15 +23,42 @@ export class PrivacyBlockedError extends Error {
  * `wabisabi privacy --set local` run from another terminal.
  *
  * @param requested the level the caller was created with, if any
+ * @param root the project the caller works for; the daemon serves several, so the
+ *   one that is loaded may be another. By default, the loaded one
  */
-export function isLocalOnly(requested?: string): boolean {
+export function isLocalOnly(requested?: string, root?: string): boolean {
+  const project = root
+    ? projectContext.detectProjectRoot(root)
+    : // Before a project is loaded, the one in the current folder already counts.
+      configManager.getProjectDir() ?? projectContext.detectProjectRoot();
   return (
     requested === "local" ||
     privacyManager.getLevel() === PrivacyLevel.LEVEL_1_LOCAL_ONLY ||
     configManager.readPrivacy("global") === "local" ||
-    // Before a project is loaded, the one in the current folder already counts.
-    configManager.readPrivacy("project", configManager.getProjectDir() ?? projectContext.detectProjectRoot()) === "local"
+    configManager.readPrivacy("project", project) === "local"
   );
+}
+
+/**
+ * Why "local" does not let a tool run, in words for the model, or null.
+ *
+ * `bash` cannot be checked: any command may reach the network. So a person has to
+ * see each one, and where nobody can (`batch`, `stream`, `collab`) it does not run.
+ */
+export function localToolProblem(
+  toolId: string,
+  args: unknown,
+  ctx: { projectRoot: string; privacyRoot?: string; confirmed?: boolean },
+): string | null {
+  if (!["web", "git", "bash"].includes(toolId)) return null;
+  if (!isLocalOnly(undefined, ctx.privacyRoot ?? ctx.projectRoot)) return null;
+
+  if (toolId === "web") return "the web tool cannot be used";
+  if (toolId === "git") {
+    const { subcommand } = args as { subcommand: string };
+    return subcommand === "push" || subcommand === "pull" ? `git ${subcommand} cannot be used` : null;
+  }
+  return ctx.confirmed ? null : "bash needs the user to confirm each command, and nobody can do it here";
 }
 
 /** Ollama runs models tagged "cloud" (`gpt-oss:120b-cloud`) on its own servers, not here. */

@@ -10,6 +10,7 @@ import { z } from "zod";
 import { configManager } from "../config/index.js";
 import { ToolPermissionsSchema } from "../config/schema.js";
 import type { ToolPermissions } from "../config/schema.js";
+import { localToolProblem, PrivacyBlockedError } from "../services/privacy-gate.js";
 
 // ── Types ──────────────────────────────────────────────────────
 
@@ -23,6 +24,10 @@ export interface ToolContext {
   projectRoot: string;
   sessionId?: string;
   abort?: AbortSignal;
+  /** The user said yes to this very call. Under "local", `bash` does not run without it. */
+  confirmed?: boolean;
+  /** Project whose privacy applies, when the tools run in a copy of it (a goal's worktree). */
+  privacyRoot?: string;
   /**
    * Runs a read-only subagent (the `task` tool, ARK-483). Only the chat agent
    * passes it: where it is absent (collab, goal, a subagent itself) `task`
@@ -208,6 +213,16 @@ export function defineTool<P extends z.ZodType>(
           title: `Permission denied: ${id}`,
           output: `Tool "${id}" is not allowed by current permissions. Use --allow-file-read, --allow-file-write, or --allow-system-commands flags.`,
           metadata: { error: true, permission: TOOL_PERMISSION_MAP[id] },
+        };
+      }
+
+      // Check privacy
+      const blocked = localToolProblem(id, parsed, ctx);
+      if (blocked) {
+        return {
+          title: `Blocked by privacy: ${id}`,
+          output: new PrivacyBlockedError(blocked).message,
+          metadata: { error: true, blocked: true, privacy: "local" },
         };
       }
 

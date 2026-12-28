@@ -65,6 +65,7 @@ import { BUILD_AGENT } from "./build/definition.js";
 import type { AgentDefinition } from "./definition.js";
 import { PLAN_AGENT } from "./plan/definition.js";
 import { SEARCH_AGENT } from "./search/definition.js";
+import { isLocalOnly } from "../services/privacy-gate.js";
 import { agentCallProblem, isReadOnlyAgent, MUTATING_TOOLS } from "./tool-gate.js";
 import { cortexEngine } from "../cortex/index.js";
 import {
@@ -589,7 +590,7 @@ export abstract class BaseAgent {
         this.autoApprove = !this.autoApprove;
         this.io.writeOutput(
           this.autoApprove
-            ? chalk.yellow("  Auto-approve ON - tools will run without confirmation")
+            ? chalk.yellow("  Auto-approve ON - tools will run without confirmation (bash still asks when privacy is \"local\")")
             : chalk.green("  Auto-approve OFF - destructive tools will ask for confirmation"),
         );
         return true;
@@ -1184,12 +1185,20 @@ export abstract class BaseAgent {
       return { args, output: `Tool call denied: ${problem}`, title: "Denied" };
     }
 
-    // Confirmation for destructive tools
-    if (!this.autoApprove && MUTATING_TOOLS.has(call.function.name)) {
+    // Confirmation for destructive tools. Under "local", /approve does not cover bash:
+    // a command can send the code anywhere.
+    const localBash = call.function.name === "bash" && isLocalOnly(undefined, projectContext.getProjectRoot());
+    let confirmed = false;
+    if (MUTATING_TOOLS.has(call.function.name) && (!this.autoApprove || localBash)) {
       this.io.writeOutput(
         `\n  ${chalk.yellow("⚠")} ${chalk.bold(call.function.name)} ${chalk.dim(argsPreview)}`,
       );
-      const confirmed = await this.io.confirm("Allow this tool call?");
+      if (localBash) {
+        // The preview above is cut, and what matters may be at the end.
+        this.io.writeOutput(`  ${String(args.command ?? "")}`);
+        this.io.writeOutput(chalk.dim('  Privacy is "local": check that this command sends nothing out.'));
+      }
+      confirmed = await this.io.confirm("Allow this tool call?");
       if (!confirmed) {
         this.io.writeOutput(chalk.dim("  Skipped."));
         return {
@@ -1207,6 +1216,7 @@ export abstract class BaseAgent {
     try {
       const result = await toolRegistry.execute(call.function.name, args, {
         projectRoot: projectContext.getProjectRoot(),
+        confirmed,
         delegate: (req) => this.delegate(req),
       });
 

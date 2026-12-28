@@ -384,7 +384,14 @@ program
         console.log(`\n🔒 Privacy Level: ${privacyManager.formatDisplay()}`);
         const config = privacyManager.getConfig();
         console.log("\nConfig:");
-        console.log(`  Network: ${config.allowNetwork ? "✓" : "✗"}`);
+        if (config.allowNetwork) {
+          console.log("  Network: ✓");
+        } else {
+          console.log("  Network: only your Ollama nodes, for models");
+          console.log("    Blocked: the web tool, and git push, pull or any other transfer");
+          console.log("    Asks every time, even with /approve: bash (blocked in batch, stream and collab)");
+          console.log("    Not covered: login, account and billing, and the repository's git hooks");
+        }
         console.log(`  Remote Models: ${config.allowRemoteModels ? "✓" : "✗"}`);
         console.log(
           `  External Skills: ${config.allowExternalSkills ? "✓" : "✗"}`,

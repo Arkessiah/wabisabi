@@ -26,9 +26,10 @@ no existe en runtime.
 1. **Validación de parámetros** con el esquema Zod de la tool.
 2. **Comprobación de permiso** (`checkPermission`) → si falla devuelve un `ToolResult` con
    `metadata.error` y `metadata.permission`, sin ejecutar nada.
-3. **Comprobación de abort** (`ctx.abort`) → devuelve resultado con `metadata.aborted`.
-4. `execute` de la tool.
-5. **Truncado de salida** (`truncateOutput`) → añade `metadata.truncated`.
+3. **Comprobación de privacidad** (`localToolProblem`) → con «local», ver abajo.
+4. **Comprobación de abort** (`ctx.abort`) → devuelve resultado con `metadata.aborted`.
+5. `execute` de la tool.
+6. **Truncado de salida** (`truncateOutput`) → añade `metadata.truncated`.
 
 Invariante: **una tool no lanza excepciones hacia fuera**. `ToolRegistry.execute` captura y
 convierte a `ToolResult`, pero un error propagado pierde título y contexto. Devuelve el error
@@ -69,6 +70,21 @@ funcionaba**. Se resuelve al default del esquema.
 
 Pasó de verdad al añadir estas tres: un `configManager.update("tools", {...})` con las seis claves
 antiguas dejó `git` denegado y tumbó 9 tests. El fallo no era del test.
+
+### Con el nivel de privacidad «local»
+
+Se comprueba en `defineTool`, así que vale para todos los modos y no solo para el chat:
+
+- `web` se deniega, también hacia `localhost`: una redirección puede llevar fuera.
+- `git push` y `git pull` se deniegan. El resto de git corre con `GIT_ALLOW_PROTOCOL` vacío, que corta
+  cualquier otra transferencia (`remote update`, submódulos, clones parciales). Los hooks del repo no
+  quedan cubiertos: pueden usar la red por su cuenta.
+- `bash` solo corre con `ctx.confirmed`, que el chat pone cuando el usuario acepta **esa** llamada, y
+  `/approve` no la sustituye. No se analiza el comando: cualquier lista de comandos de red se queda corta.
+  En `batch`, `stream` y `collab` no hay a quién preguntar, así que se deniega.
+
+El nivel se lee del proyecto de `ctx.projectRoot`. Quien ejecute las tools en una copia (el worktree de
+un objetivo) pasa en `ctx.privacyRoot` el proyecto original: su configuración puede no estar en la copia.
 
 ## `task`: subagentes (ARK-483)
 
