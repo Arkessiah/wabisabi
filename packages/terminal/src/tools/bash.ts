@@ -13,6 +13,7 @@ import { spawn } from "child_process";
 import { resolve, isAbsolute } from "path";
 import { z } from "zod";
 import { defineTool } from "./index.js";
+import { findShell } from "./shell.js";
 
 const DEFAULT_TIMEOUT = 120_000; // 2 minutes
 
@@ -90,7 +91,7 @@ function validateCommand(command: string): { valid: boolean; error?: string } {
 
 export const bashTool = defineTool("bash", {
   description:
-    "Execute a shell command and return its output. Commands run in bash/zsh with a configurable timeout.",
+    "Execute a shell command and return its output. Commands run in bash/zsh (Git Bash on Windows) with a configurable timeout.",
   parameters: z.object({
     command: z.string().describe("The shell command to execute"),
     timeout: z
@@ -128,7 +129,15 @@ export const bashTool = defineTool("bash", {
         : resolve(ctx.projectRoot, args.workdir)
       : ctx.projectRoot;
 
-    const shell = process.env.SHELL || "/bin/bash";
+    const shell = findShell();
+    if (!shell) {
+      const message = "bash needs Git for Windows, and it was not found. Install it from https://git-scm.com and try again.";
+      return {
+        title: `bash error: ${args.command.slice(0, 60)}`,
+        output: message,
+        metadata: { command: args.command, error: true, errorMessage: message },
+      };
+    }
 
     return new Promise<{
       title: string;
