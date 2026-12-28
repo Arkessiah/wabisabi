@@ -19,7 +19,7 @@ let base: string;
 let workspace: string;
 
 const run = async (tool: string, args: object) =>
-  (await new ToolExecutor(workspace, { permissions: () => ({}), confirm: async () => "deny" }).execute(tool, JSON.stringify(args), "plan")).output;
+  (await new ToolExecutor(workspace, { permissions: () => ({}), isLocalOnly: () => false, confirm: async () => "deny" }).execute(tool, JSON.stringify(args), "plan")).output;
 
 beforeEach(() => {
   base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "wabisabi-sec-")));
@@ -80,7 +80,7 @@ describe.skipIf(process.platform === "win32")("symlinks cannot leave the workspa
   const runAllowed = async (tool: string, args: object) => {
     asked = 0;
     const confirm = async () => { asked++; return "once" as const; };
-    return (await new ToolExecutor(workspace, { permissions: () => ({}), confirm }).execute(tool, JSON.stringify(args), "build")).output;
+    return (await new ToolExecutor(workspace, { permissions: () => ({}), isLocalOnly: () => false, confirm }).execute(tool, JSON.stringify(args), "build")).output;
   };
   const neighbour = () => fs.readFileSync(path.join(base, "repo-vecino", "x.txt"), "utf-8");
 

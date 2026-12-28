@@ -103,7 +103,7 @@ function chat(cfg = config()) {
   const service = new ChatService(cfg, project, {
     onToken: () => {}, onStatus: () => {}, onToolCall: () => {}, onError: () => {}, onTrace: () => {},
     onNotice: (t) => notices.push(t),
-  }, { permissions: () => ({}), confirm: async () => undefined } as any, () => ({ allowDelegate: false, maxPerMessage: 0 }));
+  }, { permissions: () => ({}), isLocalOnly: () => true, confirm: async () => undefined } as any, () => ({ allowDelegate: false, maxPerMessage: 0 }));
   return { service, notices };
 }
 

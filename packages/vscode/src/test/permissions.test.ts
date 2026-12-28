@@ -21,12 +21,13 @@ beforeAll(async () => {
 const REJECTED = "Tool call was rejected by the user.";
 
 /** A gate that answers from a script and records every question. */
-function gate(perms: Partial<Record<GatedPermission, boolean>>, answers: ConfirmAnswer[] = []) {
+function gate(perms: Partial<Record<GatedPermission, boolean>>, answers: ConfirmAnswer[] = [], local = false) {
   const asked: { title: string; detail: string; allowSession: boolean }[] = [];
   return {
     asked,
     gate: {
       permissions: () => perms,
+      isLocalOnly: () => local,
       confirm: async (title: string, detail: string, allowSession: boolean) => {
         asked.push({ title, detail, allowSession });
         return answers.shift() ?? "deny";
@@ -160,6 +161,39 @@ describe("bash", () => {
     await ex.execute("bash", bash(`rm -rf ${file("keep")}`), "build");
     assert.equal(g.asked.length, 2);
     assert.equal(fs.existsSync(file("keep")), true);
+  });
+});
+
+describe('bash when privacy is "local"', () => {
+  const touch = () => bash(`touch ${file("ran")}`);
+
+  it("asks even with allowBash, offers only 'once', and a denial runs nothing", async () => {
+    const g = gate({ allowBash: true }, ["deny"], true);
+    const res = await new ToolExecutor(workspace, g.gate).execute("bash", touch(), "build");
+    assert.equal(res.output, REJECTED);
+    assert.equal(fs.existsSync(file("ran")), false);
+    assert.equal(g.asked[0].allowSession, false);
+    assert.match(g.asked[0].title, /Privacy is "local"/);
+  });
+
+  it("a session grant given before does not cover it", async () => {
+    let local = false;
+    const g = gate({}, ["session", "deny"]);
+    const ex = new ToolExecutor(workspace, { ...g.gate, isLocalOnly: () => local });
+    await ex.execute("bash", bash("true"), "build");
+    local = true;
+    await ex.execute("bash", touch(), "build");
+    assert.equal(g.asked.length, 2);
+    assert.equal(fs.existsSync(file("ran")), false);
+  });
+
+  it("runs once the person says yes, and does not ask more for files", async () => {
+    const g = gate({ allowFileWrite: true }, ["once"], true);
+    const ex = new ToolExecutor(workspace, g.gate);
+    await ex.execute("bash", touch(), "build");
+    await ex.execute("write", write("a.txt"), "build");
+    assert.equal(fs.existsSync(file("ran")), true);
+    assert.equal(g.asked.length, 1);
   });
 });
 

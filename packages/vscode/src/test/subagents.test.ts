@@ -33,6 +33,7 @@ beforeEach(() => {
 /** Write and bash already allowed in config, and any question answered yes: still nothing may write. */
 const allowAll: import("../tool-executor").ToolGate = {
   permissions: () => ({ allowFileWrite: true, allowBash: true }),
+  isLocalOnly: () => false,
   confirm: async () => "once" as const,
 };
 

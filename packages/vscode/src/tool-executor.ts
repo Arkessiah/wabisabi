@@ -34,7 +34,8 @@ export type ConfirmAnswer = "once" | "session" | "deny";
  * DIFFERENT FROM THE CLI ON PURPOSE (Antonio, 2026-12-13): in the CLI a
  * permission set to false DENIES the tool, and true still asks unless
  * /approve is on. Here false (or absent) ASKS in a modal, and true runs
- * without asking. Commands that look destructive ask either way.
+ * without asking. Commands that look destructive ask either way, and so does
+ * every command when privacy is "local".
  */
 export interface ToolGate {
   /**
@@ -43,6 +44,8 @@ export interface ToolGate {
    * a cloned repo must not be able to switch the question off.
    */
   permissions(): Partial<Record<GatedPermission, boolean>>;
+  /** Privacy "local": any command may send the code out, so each one is asked about. */
+  isLocalOnly(): boolean;
   /** `detail` is what will run or change; `allowSession` false offers "once" only. */
   confirm(title: string, detail: string, allowSession: boolean): Promise<ConfirmAnswer>;
 }
@@ -322,9 +325,12 @@ export class ToolExecutor {
   }
 
   private async toolBash(args: { command: string }): Promise<ToolResult> {
-    const risky = DANGEROUS_COMMAND.test(args.command);
-    const title = risky ? "WabiSabi wants to run a destructive command" : "WabiSabi wants to run a command";
-    if (!(await this.allowed("allowBash", title, args.command, risky))) {
+    const destructive = DANGEROUS_COMMAND.test(args.command);
+    const local = this.gate.isLocalOnly();
+    const title =
+      (destructive ? "WabiSabi wants to run a destructive command" : "WabiSabi wants to run a command") +
+      (local ? '. Privacy is "local": check that it sends nothing out' : "");
+    if (!(await this.allowed("allowBash", title, args.command, destructive || local))) {
       return { title: "bash", output: REJECTED };
     }
 

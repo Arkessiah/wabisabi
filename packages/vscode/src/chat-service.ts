@@ -162,7 +162,11 @@ export class ChatService {
     config: WabiSabiConfig,
     workspaceRoot: string,
     callbacks: ChatServiceCallbacks,
-    gate: ToolGate = { permissions: () => config.toolPermissions(), confirm: confirmInVsCode },
+    gate: ToolGate = {
+      permissions: () => config.toolPermissions(),
+      isLocalOnly: () => config.isLocalOnly(),
+      confirm: confirmInVsCode,
+    },
     subagentSettings: SubagentHost["settings"] = () => config.subagentSettings(),
   ) {
     this.config = config;

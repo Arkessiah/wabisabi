@@ -25,6 +25,7 @@ let workspace: string;
 /** Every gated tool already allowed in config: nothing asks. */
 const allowAll: import("../tool-executor").ToolGate = {
   permissions: () => ({ allowFileWrite: true, allowBash: true }),
+  isLocalOnly: () => false,
   confirm: async () => "deny" as const,
 };
 
@@ -126,6 +127,7 @@ describe("ChatService against an OpenAI-compatible server", () => {
     const asked: string[] = [];
     const denyAll: import("../tool-executor").ToolGate = {
       permissions: () => ({}),
+      isLocalOnly: () => false,
       confirm: async (title: string) => { asked.push(title); return "deny" as const; },
     };
     const { s } = service({ agent: "build" }, denyAll);
@@ -141,6 +143,7 @@ describe("ChatService against an OpenAI-compatible server", () => {
     const answers = ["session", "deny"] as const;
     const gate: import("../tool-executor").ToolGate = {
       permissions: () => ({}),
+      isLocalOnly: () => false,
       confirm: async (title: string) => { asked.push(title); return answers[asked.length - 1] ?? "deny"; },
     };
     const config = { agent: "build" };
