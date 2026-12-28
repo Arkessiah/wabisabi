@@ -13,6 +13,7 @@ el agente puede hacer al sistema pasa por aquí.
 - Una tool por fichero (`read.ts`, `write.ts`, `edit.ts`, `bash.ts`, `grep.ts`, `glob.ts`,
   `list.ts`, `git.ts`, `web.ts`, `update-plan.ts`, `update-todo.ts`).
 - `diff.ts` — helper de renderizado de diffs para `write`/`edit`. **No es una tool** y no se registra.
+- `shell.ts` — elige el shell de `bash`. **No es una tool** y no se registra.
 - Tests en `__tests__/`.
 
 **El registro NO ocurre aquí**: `packages/terminal/src/index.ts` llama a
@@ -146,6 +147,15 @@ escribe quien prepara la tarea. `stream` no pasa por ahí.
 Cambiar de agente con Tab o con la paleta cambia también sus tools y su prompt, y conserva la
 conversación (`followSelectedAgent`, en `agents/base-agent.ts`). Se aplica con el siguiente mensaje;
 a mitad de un turno, el cambio solo puede **quitar** tools. `/autofix` pide estar en BUILD.
+
+## Shell de `bash`
+
+En macOS y Linux es `SHELL`, o `/bin/bash` si no está. En Windows es **Git Bash**, que se busca a partir
+de la instalación de Git (`findShell`, en `shell.ts`); sin Git para Windows, la tool devuelve un error.
+
+- No se usa PowerShell: la lista de comandos bloqueados está escrita para sintaxis de bash.
+- No se usa el `bash` del PATH: `System32\bash.exe` es WSL, otro sistema con sus propios ficheros.
+- La extensión tiene su propia tool `bash` (`vscode/src/tool-executor.ts`), que en Windows usa `cmd.exe`.
 
 ## Truncado
 
