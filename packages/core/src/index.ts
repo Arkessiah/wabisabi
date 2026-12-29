@@ -66,3 +66,5 @@ export type {
   SubagentDeps,
   SubagentReport,
 } from "./subagent.js";
+
+export { findGitBash, GIT_BASH_MISSING } from "./shell.js";

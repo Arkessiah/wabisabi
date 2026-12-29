@@ -160,3 +160,7 @@ jobs:
       - name: Run tests - Plugins
         working-directory: packages/plugins
         run: bun test
+
+      - name: Run tests - Extension shell
+        working-directory: packages/vscode
+        run: bun test src/test/shell.test.ts

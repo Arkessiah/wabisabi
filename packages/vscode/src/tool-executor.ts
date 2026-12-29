@@ -10,7 +10,9 @@ import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import { execFileSync, execSync } from "child_process";
+import { GIT_BASH_MISSING } from "@wabisabi/core";
 import type { ToolSpec } from "./llm-client";
+import { commandShell } from "./shell";
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -334,8 +336,12 @@ export class ToolExecutor {
       return { title: "bash", output: REJECTED };
     }
 
+    const shell = commandShell();
+    if (!shell) return { title: "bash", output: GIT_BASH_MISSING };
+
     try {
       const result = execSync(args.command, {
+        shell,
         cwd: this.workspaceRoot,
         timeout: 30000,
         encoding: "utf-8",
@@ -463,7 +469,7 @@ const TOOL_BASH: ToolSpec = {
   type: "function",
   function: {
     name: "bash",
-    description: "Run a shell command. Use for build, test, install, git, etc.",
+    description: "Run a shell command (Git Bash on Windows). Use for build, test, install, git, etc.",
     parameters: {
       type: "object",
       properties: {

@@ -12,6 +12,7 @@
 import { spawn } from "child_process";
 import { resolve, isAbsolute } from "path";
 import { z } from "zod";
+import { GIT_BASH_MISSING } from "@wabisabi/core";
 import { defineTool } from "./index.js";
 import { findShell } from "./shell.js";
 
@@ -131,11 +132,10 @@ export const bashTool = defineTool("bash", {
 
     const shell = findShell();
     if (!shell) {
-      const message = "bash needs Git for Windows, and it was not found. Install it from https://git-scm.com and try again.";
       return {
         title: `bash error: ${args.command.slice(0, 60)}`,
-        output: message,
-        metadata: { command: args.command, error: true, errorMessage: message },
+        output: GIT_BASH_MISSING,
+        metadata: { command: args.command, error: true, errorMessage: GIT_BASH_MISSING },
       };
     }
 
