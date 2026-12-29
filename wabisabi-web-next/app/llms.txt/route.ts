@@ -13,7 +13,7 @@ export function GET() {
 Wabi-Sabi has two clients: a terminal CLI and a VS Code extension. Both run
 autonomous coding agents that read, write and run code, delegate work to
 subagents and keep persistent memory per user and team. Models are local
-(through Ollama) or cloud (through a Substratum account).
+(through Ollama); cloud models through a Substratum account are coming soon.
 
 ## Product
 - [Home](${SITE_URL}): overview of the platform, the agents and the planned token economy.

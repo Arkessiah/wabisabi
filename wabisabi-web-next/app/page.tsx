@@ -432,7 +432,7 @@ export default function HomePage() {
             <p className="text-xs text-slate-500">
               CLI requires <span className="text-slate-400">Bun</span>.
               VS Code extension requires <span className="text-slate-400">VS Code 1.85+</span>.
-              Both need <span className="text-slate-400">Ollama</span> (local) or a <span className="text-slate-400">Substratum</span> account (cloud).
+              Both need <span className="text-slate-400">Ollama</span> (local). <span className="text-slate-400">Substratum</span> accounts (cloud) are coming soon.
             </p>
           </div>
         </div>
@@ -721,8 +721,8 @@ export default function HomePage() {
                 Ready to code with AI?
               </h2>
               <p className="text-slate-500 mb-8 max-w-xl mx-auto">
-                Install WabiSabi from source. Works with Ollama (free, local)
-                or Substratum (cloud). No credit card required.
+                Install WabiSabi from source. Works with Ollama (free, local).
+                Substratum (cloud) is coming soon. No credit card required.
               </p>
               <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
                 <Link
