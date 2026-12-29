@@ -14,8 +14,9 @@ import { CortexConfigSchema } from "../../cortex/schema.js";
 import { start } from "../../daemon/index.js";
 import { PrivacyLevel, privacyManager } from "../../services/privacy-manager.js";
 import { ApiClient } from "../../clients/api-client.js";
-import { clearPick, lockLocal, pickModel, pickSources, processChoice, withChoice } from "../../services/model-route.js";
+import { clearPick, lockLocal, pickModel, pickSources, processChoice, restoreRoute, withChoice } from "../../services/model-route.js";
 import { isLocalOnly } from "../../services/privacy-gate.js";
+import { SessionManager } from "../../session/index.js";
 import { SessionStorage } from "../../session/storage.js";
 import { toolRegistry } from "../../tools/index.js";
 import { readTool } from "../../tools/read.js";
@@ -369,6 +370,40 @@ describe("ninguna peticion del daemon sale a la nube por un objetivo local", () 
     expect(urls).toEqual([]);
     await audit(create());
     expect(urls).not.toEqual([]);
+  });
+});
+
+describe("reabrir una sesion", () => {
+  const route = { sources: ["substratum", "ollama"], model: "otro", source: "ollama" } as const;
+
+  test("recupera sus fuentes en el mismo orden y su modelo", async () => {
+    const sessions = new SessionManager(join(dir, "sessions"));
+    const { id } = await sessions.create({ projectRoot: dir, model: "m", agent: "build" });
+    expect(await sessions.setRoute({ ...route, sources: [...route.sources] })).toBe(true);
+    const reopened = await new SessionManager(join(dir, "sessions")).resume(id);
+    expect(restoreRoute(reopened!)).toBe(true);
+    expect(processChoice()).toEqual({ route: { ...route, sources: [...route.sources] } });
+  });
+
+  test("solo Ollama vuelve a ser local", () => {
+    expect(restoreRoute({ route: { sources: ["ollama"] } })).toBe(true);
+    expect(isLocalOnly()).toBe(true);
+  });
+
+  test("un objetivo abierto manda sobre lo que guardo la sesion", () => {
+    restoreRoute({ route }, { privacy: "local" });
+    expect(processChoice()).toEqual({ privacy: "local", route: { sources: ["ollama"] } });
+  });
+
+  test("--model gana al modelo que usaba", () => {
+    restoreRoute({ route }, null, true);
+    expect(processChoice().route).toEqual({ sources: ["substratum", "ollama"] });
+  });
+
+  test("lo que no se entiende se dice; una sesion antigua no tiene nada que recuperar", () => {
+    expect(restoreRoute({ route: { sources: ["otra"] } })).toBe(false);
+    expect(restoreRoute({})).toBe(true);
+    expect(processChoice()).toEqual({});
   });
 });
 

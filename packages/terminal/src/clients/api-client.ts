@@ -19,6 +19,8 @@ import { SUBAGENT_ROLE_HEADER, type SubagentRole } from "@wabisabi/core";
 // ── Types ──────────────────────────────────────────────────────
 
 export interface CLIOptions {
+  /** `--model` was given: it wins over the one a reopened session was using. */
+  modelFromCli?: boolean;
   // Legacy (backward-compat)
   substratum?: string;
   ollama?: string;

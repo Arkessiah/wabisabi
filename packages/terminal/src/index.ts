@@ -623,7 +623,7 @@ program
 
       const loader = agentMap[agentName] || agentMap["build"];
       const AgentClass = await loader();
-      const agent = new AgentClass(opts);
+      const agent = new AgentClass({ ...opts, modelFromCli: program.getOptionValueSource("model") === "cli" });
       await agent.run(options.resume);
     }
 

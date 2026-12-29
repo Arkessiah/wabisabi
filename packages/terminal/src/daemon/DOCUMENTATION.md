@@ -109,6 +109,8 @@ Reglas (`services/model-route.ts`):
 - Una sesión abierta en «local» (con `--privacy local` o por la configuración) no se afloja desde el selector
   ni el menú: hay que abrirla de nuevo sin esa opción.
 - Un modelo que no está en la fuente se rechaza antes de guardarlo: el objetivo fallaría en cada turno.
+- La sesión también guarda lo elegido (`route`) y lo recupera al reabrirla. Si tiene un objetivo sin terminar,
+  manda lo que diga el objetivo; si hay un «local» en la configuración o en `--privacy`, manda ese.
 - Sin elegir nada, manda la configuración, como siempre.
 - **Solo el usuario escribe la elección** (`store.setChoice`). Lo que guarda el daemon al terminar un turno
   conserva la que haya en disco, para no pisar un cambio hecho mientras trabajaba.

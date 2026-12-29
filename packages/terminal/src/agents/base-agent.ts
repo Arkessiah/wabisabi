@@ -20,7 +20,7 @@ import {
 import { toolRegistry, truncateOutput, type ToolSpec } from "../tools/index.js";
 import { projectContext } from "../context/index.js";
 import { stackTechnologies } from "../context/detector.js";
-import { sessionManager } from "../session/index.js";
+import { sessionManager, type SessionInfo } from "../session/index.js";
 import { PlanMdManager } from "../context/plan-md.js";
 import { configManager } from "../config/index.js";
 import { menuSystem } from "../services/menu-system.js";
@@ -77,6 +77,7 @@ import {
   pickModel,
   pickSources,
   processChoice,
+  restoreRoute,
   type Source,
   sourceName,
   SOURCES,
@@ -1147,14 +1148,34 @@ export abstract class BaseAgent {
   /** To notice that the privacy menu undid "local", which leaves nothing picked. */
   private wasLocal = isProcessLocal();
 
+  /** Reopen a session with the sources and model it was using. */
+  private async restoreChoice(session: SessionInfo): Promise<void> {
+    // "local", in the config or for this run, wins over what was picked.
+    if (isLockedLocal() || isConfigLocal()) return;
+    const { GoalStore } = await import("../goal/store.js");
+    const goal = new GoalStore().get(session.id);
+    if (!restoreRoute(session, goal?.status === "complete" ? null : goal, this.opts.modelFromCli)) {
+      this.io.writeOutput(chalk.yellow(`  ${tr("No se entiende qué fuentes usaba esta sesión. Elígelas con /sources.", "Cannot read which sources this session used. Pick them with /sources.")}`));
+      return;
+    }
+    const { route } = processChoice();
+    if (!route) return;
+    if (route.model) this.client.model = route.model;
+    this.io.writeOutput(chalk.green(`  ✓ ${tr("Fuentes de esta sesión", "Sources of this session")}: ${describeRoute(route)}`));
+    await this.showDestination();
+  }
+
   /** The daemon does not see what is picked here: leave it on the session's goal. */
   private async syncGoalChoice(): Promise<void> {
     const choice = processChoice();
     const loosened = this.wasLocal && !isProcessLocal();
     this.wasLocal = isProcessLocal();
     const sessionId = sessionManager.getCurrent()?.id;
-    // Nothing picked here: the goal keeps what it had.
+    // Nothing picked here: the session and the goal keep what they had.
     if (!sessionId || (!choice.route && !loosened)) return;
+    if (!(await sessionManager.setRoute(choice.route))) {
+      this.io.writeOutput(chalk.yellow(`\n  ${tr("No se pudo guardar en la sesión: al reabrirla tendrás que elegir otra vez.", "Could not save it in the session: you will have to pick again when you reopen it.")}\n`));
+    }
 
     const { GoalStore } = await import("../goal/store.js");
     const store = new GoalStore();
@@ -1740,6 +1761,7 @@ export abstract class BaseAgent {
         chalk.green(`  ✓ Resumed session: ${session.title}`) +
           chalk.dim(` (${session.messages.length} messages)`),
       );
+      await this.restoreChoice(session);
       this.conversationHistory = [systemMessage];
       for (const msg of session.messages) {
         if (msg.role === "system") continue;

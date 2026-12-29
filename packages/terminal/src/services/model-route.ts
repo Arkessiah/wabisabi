@@ -116,6 +116,23 @@ export function pickModel(model: string, source?: Source): void {
   picked = { ...picked, model, source };
 }
 
+/**
+ * Pick again what a session was using. A goal still open wins over the session's
+ * own record: it may have been changed from outside, and the daemon follows it.
+ * Returns false when there was something and it cannot be read.
+ */
+export function restoreRoute(session: { route?: unknown }, goal?: Choice | null, keepModel = false): boolean {
+  const saved = goal?.privacy === "local"
+    ? { ...goal.route, sources: ["ollama"] }
+    : goal?.route ?? session.route;
+  if (saved === undefined) return true;
+  const { success, data } = ModelRouteSchema.safeParse(saved);
+  if (!success) return false;
+  if (data.sources) pickSources(data.sources);
+  if (data.model && !keepModel) pickModel(data.model, data.source);
+  return true;
+}
+
 /** Back to what the config says. For tests. */
 export function clearPick(): void {
   picked = undefined;

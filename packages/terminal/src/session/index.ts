@@ -4,6 +4,7 @@
  * Manages conversation sessions with creation, persistence, and resumption.
  */
 
+import type { ModelRoute } from "../services/model-route.js";
 import { SessionStorage } from "./storage.js";
 import type { SessionInfo, SessionMessage, SessionSummary } from "./types.js";
 
@@ -74,6 +75,16 @@ export class SessionManager {
     if (!this.currentSession) return;
     this.currentSession.updated = Date.now();
     await this.storage.save(this.currentSession);
+  }
+
+  /** Returns false if it could not be saved: reopened, the session would not remember it. */
+  async setRoute(route: ModelRoute | undefined): Promise<boolean> {
+    const session = this.currentSession;
+    if (!session || JSON.stringify(session.route) === JSON.stringify(route)) return true;
+    session.route = route;
+    await this.save();
+    const saved = await this.storage.load(session.id);
+    return JSON.stringify(saved?.route) === JSON.stringify(route);
   }
 
   async listRecent(limit: number = 20): Promise<SessionSummary[]> {

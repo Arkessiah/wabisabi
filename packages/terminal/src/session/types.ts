@@ -4,6 +4,8 @@
  * Data structures for conversation sessions and message history.
  */
 
+import type { ModelRoute } from "../services/model-route.js";
+
 export interface ToolCallRecord {
   toolId: string;
   args: Record<string, unknown>;
@@ -43,6 +45,8 @@ export interface SessionInfo {
   projectRoot: string;
   model: string;
   agent: string;
+  /** Sources and model the user picked, to reopen the session with them. */
+  route?: ModelRoute;
   messages: SessionMessage[];
   created: number;
   updated: number;
