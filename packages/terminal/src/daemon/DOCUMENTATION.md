@@ -100,6 +100,12 @@ Reglas (`services/model-route.ts`):
 - **El modelo elegido decide el destino.** Si esa fuente no responde, es un error: nunca se prueba con otra.
 - Un nombre escrito sin fuente se busca en las marcadas, en el orden en que se marcaron. Si una no
   contesta, es un error: seguir daría la respuesta desde otro sitio.
+- **API keys propias** (`services/api-services.ts`, fuente `api`): el nombre y la dirección de cada servicio
+  están en `~/.wabisabi/api-services.json`; la clave, solo en el llavero del sistema, atada a esa dirección
+  (en Windows, en un fichero de `%LOCALAPPDATA%\wabisabi-keys` que solo descifra ese usuario).
+  El daemon la lee en cada petición, así que ve lo que se añade o se quita. Si no puede leer el llavero, el
+  turno falla con un aviso. No van en la configuración porque la de un proyecto clonado podría cambiar la
+  dirección, y los errores de un servicio se enseñan sin la clave.
 - Una sesión abierta en «local» (con `--privacy local` o por la configuración) no se afloja desde el selector
   ni el menú: hay que abrirla de nuevo sin esa opción.
 - Un modelo que no está en la fuente se rechaza antes de guardarlo: el objetivo fallaría en cada turno.

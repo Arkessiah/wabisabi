@@ -11,7 +11,8 @@ import { z } from "zod";
 import { configManager } from "../config/index.js";
 import { PrivacyLevel, privacyManager } from "./privacy-manager.js";
 
-export const SOURCES = ["ollama", "substratum"] as const;
+/** "api": the services the user pays with their own keys (`api-services.ts`). */
+export const SOURCES = ["ollama", "substratum", "api"] as const;
 export type Source = (typeof SOURCES)[number];
 
 export const ModelRouteSchema = z.object({
@@ -121,10 +122,12 @@ export function clearPick(): void {
   locked = false;
 }
 
-export const SOURCE_NAMES: Record<Source, string> = { ollama: "Ollama", substratum: "Substratum" };
+export function sourceName(source: Source): string {
+  return { ollama: "Ollama", substratum: "Substratum", api: "API keys" }[source];
+}
 
 export function describeRoute(route: ModelRoute): string {
-  const sources = route.sources?.map((s) => SOURCE_NAMES[s]).join(" + ");
+  const sources = route.sources?.map((s) => sourceName(s)).join(" + ");
   const only = route.sources?.length === 1 ? "solo " : "";
   return [sources && `${only}${sources}`, route.model].filter(Boolean).join(" · ");
 }

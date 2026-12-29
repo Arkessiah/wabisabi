@@ -1125,6 +1125,52 @@ program
   });
 
 program
+  .command("keys [action] [name] [url]")
+  .description("🔑 Services you pay with your own API key (add, list, remove)")
+  .addHelpText("after", `
+Examples:
+  wabisabi keys add openai https://api.openai.com/v1   # asks for the key, without showing it
+  wabisabi keys                                        # list them
+  wabisabi keys remove openai
+
+The key is kept only in the system keychain. Pick its models with /sources and /model.`)
+  .action(async (action = "list", name?: string, url?: string) => {
+    const { addService, ApiServiceError, checkService, keyStore, listServices, removeService } = await import("./services/api-services.js");
+    const { tr } = await import("./services/language.js");
+    try {
+      if (action === "list") {
+        const services = listServices();
+        if (services.length === 0) {
+          console.log(tr("Aún no hay ninguna. Añade una: wabisabi keys add <nombre> <dirección>", "None yet. Add one: wabisabi keys add <name> <address>"));
+        }
+        for (const service of services) {
+          const missing = keyStore.get(service) ? "" : tr("  ⚠ falta su clave en el llavero", "  ⚠ its key is not in the keychain");
+          console.log(`  🔑 ${service.name.padEnd(16)} ${service.url}${missing}`);
+        }
+      } else if (action === "add" && name && url) {
+        checkService(name, url);
+        const { askHidden } = await import("./utils/ask-hidden.js");
+        const key = await askHidden(tr("API key (no se ve al escribir): ", "API key (not shown as you type): "));
+        if (key === null) {
+          console.log(tr("Cancelado. No se ha guardado nada.", "Cancelled. Nothing was saved."));
+          return;
+        }
+        const { service, models } = await addService(name, url, key);
+        console.log(`✅ ${service.name}: ${models} ${tr("modelos. Márcalo con /sources y elige uno con /model.", "models. Enable it with /sources and pick one with /model.")}`);
+      } else if (action === "remove" && name) {
+        console.log(`✅ ${tr("Quitado", "Removed")}: ${removeService(name).name}`);
+      } else {
+        console.error("❌ wabisabi keys [list] | add <name> <url> | remove <name>");
+        process.exitCode = 1;
+      }
+    } catch (error) {
+      if (!(error instanceof ApiServiceError)) throw error;
+      console.error(`❌ ${error.message}`);
+      process.exitCode = 1;
+    }
+  });
+
+program
   .command("daemon [action]")
   .description("👻 Background process (opt-in): start, stop, status, logs, run")
   .action(async (action: string = "status") => {

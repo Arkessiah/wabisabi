@@ -68,6 +68,7 @@ wabisabi login                   # Re-authenticate (email/password or --device)
 wabisabi config --wizard         # Re-run the onboarding wizard
 wabisabi menu                    # Ctrl+P-style configuration menu
 wabisabi privacy                 # Manage privacy levels
+wabisabi keys                    # Services you pay with your own API key
 wabisabi --help                  # Full command list
 ```
 

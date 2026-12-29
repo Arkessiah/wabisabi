@@ -78,11 +78,12 @@ import {
   pickSources,
   processChoice,
   type Source,
-  SOURCE_NAMES,
+  sourceName,
   SOURCES,
 } from "../services/model-route.js";
+import { assertServiceEnabled } from "../services/api-services.js";
 import { tr } from "../services/language.js";
-import { modelItems, modelsItem, modelsText, sourceItems, sourcesText, summary } from "../tui/route-items.js";
+import { hasServices, modelItems, modelsItem, modelsText, sourceItems, sourcesText, summary } from "../tui/route-items.js";
 import type { PaletteChoices } from "../tui/types.js";
 import { agentCallProblem, isReadOnlyAgent, MUTATING_TOOLS } from "./tool-gate.js";
 import { cortexEngine } from "../cortex/index.js";
@@ -265,7 +266,7 @@ export abstract class BaseAgent {
             "  /help             Show this help\n" +
             "  /clear            Clear screen\n" +
             "  /model [name]     Pick the model from a list, or by name\n" +
-            "  /sources [...]    Where models come from: ollama, substratum, or both\n" +
+            "  /sources [...]    Where models come from: ollama, substratum, api (your keys), or several\n" +
             "  /status           Show current status\n" +
             "  /tools            List available tools\n" +
             "  /skills           List project skills\n" +
@@ -328,26 +329,30 @@ export abstract class BaseAgent {
       }
 
       case "model":
-        if (parts[1] && (parts[2] || currentRoute())) {
+        if (parts[1]) {
           const source = parts[2]?.toLowerCase() as Source | undefined;
           if (source && !activeSources().includes(source)) {
             this.io.writeOutput(chalk.yellow(`  ${tr("Esa fuente no está marcada", "That source is not enabled")}: ${parts[2]} (/sources)`));
             return true;
           }
           try {
-            // Before keeping it anywhere: a goal with a mistyped model fails every turn.
-            const found = await this.client.findModel(parts[1], source ? [source] : activeSources());
-            if (!source) configManager.update("model", parts[1]);
-            await this.useModel(parts[1], found);
+            assertServiceEnabled(parts[1], activeSources());
+            if (source || currentRoute()) {
+              // Before keeping it anywhere: a goal with a mistyped model fails every turn.
+              const found = await this.client.findModel(parts[1], source ? [source] : activeSources());
+              // Not a service's: in the next session, where API keys start off, it could not be used.
+              if (!source && found !== "api") configManager.update("model", parts[1]);
+              await this.useModel(parts[1], found);
+            } else {
+              this.client.model = parts[1];
+              configManager.update("model", parts[1]);
+              this.io.writeOutput(chalk.green(`  ${tr("Modelo", "Model")}: ${parts[1]} ${tr("(guardado)", "(saved)")}`));
+              this.io.updateHeader({ model: parts[1] });
+            }
           } catch (error) {
             if (!(error instanceof ModelRouteError)) throw error;
             this.io.writeOutput(chalk.yellow(`  ${error.message}`));
           }
-        } else if (parts[1]) {
-          this.client.model = parts[1];
-          configManager.update("model", parts[1]);
-          this.io.writeOutput(chalk.green(`  ${tr("Modelo", "Model")}: ${parts[1]} ${tr("(guardado)", "(saved)")}`));
-          this.io.updateHeader({ model: parts[1] });
         } else {
           this.io.writeOutput(`  ${tr("Modelo actual", "Current model")}: ${chalk.bold(this.client.model)}`);
           await this.openModels();
@@ -1218,6 +1223,13 @@ export abstract class BaseAgent {
       )}`));
       return;
     }
+    if (sources.includes("api") && !hasServices()) {
+      this.io.writeOutput(chalk.yellow(`  ${tr(
+        "Aún no has añadido ninguna API key. Hazlo en otra terminal: wabisabi keys add <nombre> <dirección>",
+        "You have not added any API key yet. Do it in another terminal: wabisabi keys add <name> <address>",
+      )}`));
+      return;
+    }
     pickSources(sources);
     this.io.writeOutput(chalk.green(`  ${summary(sources)}`));
     await this.showDestination();
@@ -1226,10 +1238,10 @@ export abstract class BaseAgent {
 
   /** Say where the current model runs, or what to do when the choice leaves it out. */
   private async showDestination(): Promise<void> {
-    let provider = activeSources().map((s) => SOURCE_NAMES[s]).join(" + ");
+    let provider = activeSources().map((s) => sourceName(s)).join(" + ");
     try {
       const source = isProcessLocal() ? "ollama" : await this.client.pickedSource();
-      if (source) provider = SOURCE_NAMES[source];
+      if (source) provider = sourceName(source);
     } catch (error) {
       this.io.writeOutput(chalk.yellow(`  ${error instanceof Error ? error.message : String(error)}`));
     }
@@ -1242,7 +1254,9 @@ export abstract class BaseAgent {
     const lists = await Promise.all(sources.map(async (source) => ({ source, list: await this.client.listSource(source) })));
     spinner.stop();
 
-    for (const { list } of lists) if (!list.ok) this.io.writeOutput(chalk.yellow(`  ⚠ ${list.error}`));
+    for (const { list } of lists) {
+      for (const error of list.ok ? list.failed ?? [] : [list.error]) this.io.writeOutput(chalk.yellow(`  ⚠ ${error}`));
+    }
     const items = modelItems(lists, this.client.model, processChoice().route?.source);
     if (items.length === 0) {
       this.io.writeOutput(chalk.yellow(`  ${tr("No hay modelos que elegir.", "There are no models to pick.")}`));
@@ -1261,7 +1275,7 @@ export abstract class BaseAgent {
   private async useModel(model: string, source: Source): Promise<void> {
     pickModel(model, source);
     this.client.model = model;
-    this.io.writeOutput(chalk.green(`  ${tr("Modelo", "Model")}: ${model} · ${SOURCE_NAMES[source]}`));
+    this.io.writeOutput(chalk.green(`  ${tr("Modelo", "Model")}: ${model} · ${sourceName(source)}`));
     await this.showDestination();
     await this.syncGoalChoice();
   }

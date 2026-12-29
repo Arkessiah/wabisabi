@@ -10,8 +10,9 @@ import type { ToolSpec } from "../tools/index.js";
 import type { ProvidersConfig } from "../config/schema.js";
 import { OllamaCluster, type ClusterNodeStatus } from "./ollama-cluster.js";
 import { authManager } from "../auth/index.js";
+import { assertServiceEnabled, listServices, serviceFetch, serviceModels, serviceOf, type ApiService } from "../services/api-services.js";
 import { tr } from "../services/language.js";
-import { configSources, currentRoute, ModelRouteError, SOURCE_NAMES, type ModelRoute, type Source } from "../services/model-route.js";
+import { configSources, currentRoute, ModelRouteError, sourceName, type ModelRoute, type Source } from "../services/model-route.js";
 import { assertRunsLocally, isLocalOnly, PrivacyBlockedError } from "../services/privacy-gate.js";
 import { SUBAGENT_ROLE_HEADER, type SubagentRole } from "@wabisabi/core";
 
@@ -216,7 +217,8 @@ export type ContributeResult =
   | { kind: "rejected"; status: number; message: string }
   | { kind: "unknown" };
 
-export type SourceModels = { ok: true; models: string[] } | { ok: false; error: string };
+/** `failed`: API services that did not answer. The others are still listed. */
+export type SourceModels = { ok: true; models: string[]; failed?: string[] } | { ok: false; error: string };
 
 function isRouted(route: ModelRoute | undefined): route is ModelRoute {
   return Boolean(route?.sources || route?.source);
@@ -225,6 +227,27 @@ function isRouted(route: ModelRoute | undefined): route is ModelRoute {
 /** Ollama lists `name:latest` for what everyone calls `name`. */
 function hasModel(models: string[], model: string): boolean {
   return models.includes(model) || models.includes(`${model}:latest`);
+}
+
+/** Stands for the address of an API service: only `postToService` sends there, with that service's key. */
+const API_SERVICE = "api-service";
+
+async function listApiModels(only?: ApiService): Promise<SourceModels> {
+  try {
+    const services = only ? [only] : listServices();
+    const results = await Promise.allSettled(services.map(serviceModels));
+    const failed = results.flatMap((r) => (r.status === "rejected" ? [(r.reason as Error).message] : []));
+    if (failed.length === services.length) {
+      return {
+        ok: false,
+        error: failed.join("; ") || tr("no has añadido ninguna API key (wabisabi keys add)", "you have not added any API key (wabisabi keys add)"),
+      };
+    }
+    const models = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+    return { ok: true, models, ...(failed.length ? { failed } : {}) };
+  } catch (error) {
+    return { ok: false, error: (error as Error).message };
+  }
 }
 
 export class ApiClient {
@@ -321,7 +344,10 @@ export class ApiClient {
    */
   async pickedSource(): Promise<Source | null> {
     const route = currentRoute();
-    if (!isRouted(route)) return null;
+    if (!isRouted(route)) {
+      assertServiceEnabled(this.model, []);
+      return null;
+    }
     // A subagent's model may not be the one picked: it is looked up like a typed name.
     const sources = route.sources ?? configSources();
 
@@ -333,6 +359,7 @@ export class ApiClient {
       ));
     }
     if (route.source && route.model === this.model) return route.source;
+    assertServiceEnabled(this.model, sources);
     if (sources.length === 1) return sources[0];
 
     const key = `${sources.join()}|${this.model}`;
@@ -343,7 +370,10 @@ export class ApiClient {
   /** The first of `sources` that has the model. Throws if none has it or one cannot tell. */
   async findModel(model: string, sources: Source[]): Promise<Source> {
     for (const source of sources) {
-      const list = await this.listSource(source);
+      // Only the service in its name can have it: another one being down says nothing about it.
+      const service = source === "api" ? serviceOf(model) : undefined;
+      if (source === "api" && !service) continue;
+      const list = await this.listSource(source, service);
       // Going on would answer from another source because this one is down.
       if (!list.ok) {
         throw new ModelRouteError(tr(
@@ -353,7 +383,7 @@ export class ApiClient {
       }
       if (hasModel(list.models, model)) return source;
     }
-    const names = sources.map((s) => SOURCE_NAMES[s]);
+    const names = sources.map((s) => sourceName(s));
     throw new ModelRouteError(tr(
       `El modelo "${model}" no está en ${names.join(" ni en ")}. Mira los que hay con /model.`,
       `Model "${model}" is not in ${names.join(" or ")}. See the available ones with /model.`,
@@ -364,10 +394,11 @@ export class ApiClient {
 
   /** No fallback here either: the source answers or it is an error. */
   private async sourceChatUrl(source: Source): Promise<string> {
-    this.activeProvider = source;
+    this.activeProvider = source === "api" ? "custom" : source;
     this.providerAvailable = true;
     this.activeNodeName = null;
     if (source === "substratum") return `${this.substratumUrl}/v1/chat/completions`;
+    if (source === "api") return API_SERVICE;
 
     if (!this.ollamaCluster.hasHealthyNodes()) await this.ollamaCluster.checkAllNodes();
     const node = this.ollamaCluster.getActiveNode();
@@ -379,14 +410,27 @@ export class ApiClient {
     return `${node.url}/v1/chat/completions`;
   }
 
+  /** The service in the model's name. It may have been removed since it was picked. */
+  private apiService(): ApiService {
+    const service = serviceOf(this.model);
+    if (!service) {
+      throw new ModelRouteError(tr(
+        `"${this.model}" no es de ninguno de tus servicios con API key. Mira los que hay con /model.`,
+        `"${this.model}" is not from any of your API key services. See the available ones with /model.`,
+      ));
+    }
+    return service;
+  }
+
   /** The models of one source. A source that fails is an error, never an empty list. */
-  async listSource(source: Source): Promise<SourceModels> {
+  async listSource(source: Source, only?: ApiService): Promise<SourceModels> {
     if (source === "ollama") {
       await this.ollamaCluster.checkAllNodes();
       if (!this.ollamaCluster.hasHealthyNodes()) return { ok: false, error: tr("Ollama no responde", "Ollama is not responding") };
       return { ok: true, models: this.ollamaCluster.getAllModels() };
     }
     if (isLocalOnly(this.privacy)) return { ok: false, error: tr('la privacidad es "local"', 'privacy is "local"') };
+    if (source === "api") return listApiModels(only);
     try {
       const res = await fetch(`${this.substratumUrl}/v1/models`, {
         headers: await this.getHeaders(),
@@ -598,6 +642,7 @@ export class ApiClient {
     url: string,
     init: RequestInit,
     retries = MAX_RETRIES,
+    send: (init: RequestInit) => Promise<Response> = (request) => fetch(url, request),
   ): Promise<Response> {
     let lastError: unknown;
 
@@ -609,10 +654,7 @@ export class ApiClient {
       );
 
       try {
-        const response = await fetch(url, {
-          ...init,
-          signal: controller.signal,
-        });
+        const response = await send({ ...init, signal: controller.signal });
         clearTimeout(timeout);
 
         if (response.ok || !RETRYABLE_STATUS.has(response.status)) {
@@ -665,12 +707,42 @@ export class ApiClient {
     const url = await this.getProviderUrl();
     if (this.model === SUBSTRATUM_AUTO_MODEL && url !== `${this.substratumUrl}/v1/chat/completions`) {
       throw new Error(
-        `Model "auto" lets Substratum choose the model, but this request would go to Ollama (${url}). ` +
+        `Model "auto" lets Substratum choose the model, but this request would go to ${url === API_SERVICE ? "one of your API keys" : `Ollama (${url})`}. ` +
           `Enable Substratum (providers.substratum.enabled, or --provider substratum) or set a concrete model.`,
       );
     }
     return url;
   }
+
+  /**
+   * Some models refuse `max_tokens` or `temperature` (OpenAI's newer ones do), and
+   * no list says which: the error does. What was learnt is kept for this client.
+   */
+  private async postToService(body: Record<string, unknown>, retries?: number): Promise<Response> {
+    const service = this.apiService();
+    const model = this.model.slice(service.name.length + 1);
+    for (;;) {
+      const refused = this.refusedParams.get(this.model) ?? new Set<string>();
+      const { max_tokens, temperature, ...rest } = body;
+      const request = {
+        ...rest,
+        model,
+        ...(max_tokens === undefined ? {} : { [refused.has("max_tokens") ? "max_completion_tokens" : "max_tokens"]: max_tokens }),
+        ...(temperature === undefined || refused.has("temperature") ? {} : { temperature }),
+      };
+      const response = await this.fetchRetry(service.url, { method: "POST", body: JSON.stringify(request) }, retries, (init) =>
+        serviceFetch(service, "/chat/completions", init),
+      );
+      if (response.status !== 400) return response;
+
+      const text = await response.clone().text();
+      const param = ["max_tokens", "temperature"].find((p) => p in request && text.includes(p));
+      if (!param) return response;
+      this.refusedParams.set(this.model, new Set([...refused, param]));
+    }
+  }
+
+  private refusedParams = new Map<string, Set<string>>();
 
   /** max_tokens and temperature, each only when configured. */
   private outputCap(): { max_tokens?: number; temperature?: number } {
@@ -682,20 +754,15 @@ export class ApiClient {
 
   async chat(prompt: string): Promise<string> {
     const url = await this.chatUrl();
-    const headers = await this.chatHeaders(url);
-    const response = await this.fetchRetry(
-      url,
-      {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          model: this.model,
-          messages: [{ role: "user", content: prompt }],
-          stream: false,
-          ...this.outputCap(),
-        }),
-      },
-    );
+    const body = {
+      model: this.model,
+      messages: [{ role: "user", content: prompt }],
+      stream: false,
+      ...this.outputCap(),
+    };
+    const response = url === API_SERVICE
+      ? await this.postToService(body)
+      : await this.fetchRetry(url, { method: "POST", headers: await this.chatHeaders(url), body: JSON.stringify(body) });
 
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -722,18 +789,16 @@ export class ApiClient {
 
     try {
       const url = await this.chatUrl();
-      const headers = await this.chatHeaders(url);
-      if (this.subagentRole && url === `${this.substratumUrl}/v1/chat/completions`) {
-        headers[SUBAGENT_ROLE_HEADER] = this.subagentRole;
+      let response: Response;
+      if (url === API_SERVICE) {
+        response = await this.postToService(body);
+      } else {
+        const headers = await this.chatHeaders(url);
+        if (this.subagentRole && url === `${this.substratumUrl}/v1/chat/completions`) {
+          headers[SUBAGENT_ROLE_HEADER] = this.subagentRole;
+        }
+        response = await this.fetchRetry(url, { method: "POST", headers, body: JSON.stringify(body) });
       }
-      const response = await this.fetchRetry(
-        url,
-        {
-          method: "POST",
-          headers,
-          body: JSON.stringify(body),
-        },
-      );
 
       if (!response.ok) {
         const text = await response.text().catch(() => "");
@@ -746,6 +811,7 @@ export class ApiClient {
       // With model "auto", the model that answered is Substratum's choice.
       const routed = response.headers.get("x-routed-model");
       if (routed) data.model = routed;
+      else if (url === API_SERVICE && data.model) data.model = `${this.model.split("/")[0]}/${data.model}`;
       return data;
     } catch (error) {
       // Report failure to cluster for circuit breaker
@@ -753,7 +819,9 @@ export class ApiClient {
         this.ollamaCluster.reportFailure(this.activeNodeName);
       }
 
-      const providerUrl = this.activeProvider === "ollama"
+      const providerUrl = this.activeProvider === "custom"
+        ? this.model.split("/")[0]
+        : this.activeProvider === "ollama"
         ? (this.activeNodeName ? this.ollamaCluster.getStatus().find(n => n.name === this.activeNodeName)?.url : this.substratumUrl) || this.substratumUrl
         : this.substratumUrl;
       const errorMsg = error instanceof PrivacyBlockedError || error instanceof ModelRouteError
@@ -797,16 +865,10 @@ export class ApiClient {
     }
 
     const url = await this.chatUrl();
-    const headers = await this.chatHeaders(url);
-    const response = await this.fetchRetry(
-      url,
-      {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-      },
-      1, // Only 1 retry for streaming
-    );
+    const retries = 1; // Only 1 retry for streaming
+    const response = url === API_SERVICE
+      ? await this.postToService(body, retries)
+      : await this.fetchRetry(url, { method: "POST", headers: await this.chatHeaders(url), body: JSON.stringify(body) }, retries);
 
     if (!response.ok) {
       const text = await response.text().catch(() => "");
@@ -860,7 +922,8 @@ export class ApiClient {
           if (reason) finishReason = reason;
 
           if (!servedModel && typeof chunk.model === "string" && chunk.model) {
-            servedModel = chunk.model;
+            // Written like the ones the user picks, or it would look like another model answered.
+            servedModel = url === API_SERVICE ? `${this.model.split("/")[0]}/${chunk.model}` : chunk.model;
           }
           if (chunk.usage) {
             usage = chunk.usage as TokenUsage;
