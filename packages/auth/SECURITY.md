@@ -2,15 +2,12 @@
 
 ## Resumen
 
-Sistema de autenticacion con OAuth, JWT y hashing de passwords. Maneja credenciales sensibles y tokens de acceso. Paquete de alto riesgo que requiere atencion prioritaria.
+Sistema de autenticacion con OAuth y tokens JWT. Maneja credenciales sensibles y tokens de acceso. Paquete de alto riesgo que requiere atencion prioritaria.
 
 ## Dependencias
 
 | Paquete | Version | Ultima estable | Estado | Notas |
 |---------|---------|----------------|--------|-------|
-| openid-client | ^5.6.0 | 6.x | Revisar | OAuth/OIDC - v6 es breaking change |
-| jsonwebtoken | ^9.0.0 | 9.0.2 | Revisar | Firma y verificacion JWT |
-| bcryptjs | ^2.4.0 | 2.4.3 | OK | Hashing de passwords |
 | bun-types | ^1.0.0 | 1.2.x | Revisar | Solo devDependency |
 
 ## Detecciones del Agente de Seguridad
@@ -48,10 +45,11 @@ Sistema de autenticacion con OAuth, JWT y hashing de passwords. Maneja credencia
 - **Recomendación**: Forzar https:// para URLs remotas
 - **Estado**: Pendiente fix
 
-#### BAJA-1: Dependencias no usadas
+#### BAJA-1: Dependencias no usadas ✅ FIXED
 - **Issue**: openid-client, jsonwebtoken, bcryptjs instalados pero no importados
 - **Impacto**: Aumentan superficie de ataque sin beneficio
-- **Estado**: Eliminar o implementar funcionalidad
+- **Fix aplicado (2026-12-29)**: eliminadas; el paquete no tiene dependencias de ejecucion
+- **Estado**: **RESUELTO**
 
 ## Areas Criticas
 
@@ -65,10 +63,8 @@ Sistema de autenticacion con OAuth, JWT y hashing de passwords. Maneja credencia
 - **Mitigacion**: Validar state, whitelist de redirect URIs
 - **Estado**: Por revisar
 
-### 3. Password hashing (bcryptjs)
-- **Riesgo**: Cost factor bajo, bcryptjs es JS puro (mas lento que native)
-- **Mitigacion**: Usar cost factor >= 12, considerar argon2 para futuro
-- **Estado**: Por revisar
+### 3. Password hashing
+- **Estado**: No aplica. Este paquete no almacena ni hashea passwords
 
 ### 4. Almacenamiento de secretos
 - **Riesgo**: Tokens/keys en texto plano en config files
@@ -81,7 +77,6 @@ Sistema de autenticacion con OAuth, JWT y hashing de passwords. Maneja credencia
 |-------|--------|
 | Dependabot activado en repo | Verificar en GitHub Settings > Security |
 | Alertas activas | Revisar en Security tab |
-| openid-client v6 disponible | Evaluar migracion (breaking changes) |
 
 ## Plan de Revision Semanal
 
@@ -89,8 +84,6 @@ Sistema de autenticacion con OAuth, JWT y hashing de passwords. Maneja credencia
 
 - [ ] Revisar alertas de Dependabot en GitHub Security tab
 - [ ] Ejecutar audit de dependencias para detectar CVEs
-- [ ] Verificar que jsonwebtoken no tiene CVEs conocidos
-- [ ] Comprobar que bcryptjs usa cost factor adecuado (>= 12)
 - [ ] Revisar que no hay tokens/secretos hardcodeados en codigo
 - [ ] Verificar rotacion de secretos si aplica
 - [ ] Actualizar este documento con hallazgos
@@ -98,7 +91,7 @@ Sistema de autenticacion con OAuth, JWT y hashing de passwords. Maneja credencia
 ### Proceso de actualizacion
 
 1. **Patch/Minor**: Merge directo si tests pasan
-2. **Major** (openid-client v6): Planificar migracion, revisar breaking changes
+2. **Major**: Planificar migracion, revisar breaking changes
 3. **CVE critico**: Actualizar inmediatamente
 
 ## Historial de Revisiones
@@ -107,3 +100,4 @@ Sistema de autenticacion con OAuth, JWT y hashing de passwords. Maneja credencia
 |-------|---------|-----------|----------|
 | 2026-02-16 | Agente | Audit inicial | 1 CRITICA (weak key derivation), 2 ALTAS, 1 BAJA |
 | 2026-02-16 | Agente | CRITICA-1 Fixed | OS keychain integration + atomic writes implementados |
+| 2026-12-29 | Mantenimiento | BAJA-1 Fixed | openid-client, jsonwebtoken y bcryptjs eliminadas |

@@ -47,7 +47,7 @@ Each package maintains its own SECURITY.md with specific detections:
 | Package | Risk | Dependencies | SECURITY.md |
 |---------|------|-------------|-------------|
 | @wabisabi/terminal | High | ws, zod, chalk, commander | [packages/terminal/SECURITY.md](packages/terminal/SECURITY.md) |
-| @wabisabi/auth | High | openid-client, jsonwebtoken, bcryptjs | [packages/auth/SECURITY.md](packages/auth/SECURITY.md) |
+| @wabisabi/auth | High | None | [packages/auth/SECURITY.md](packages/auth/SECURITY.md) |
 | @wabisabi/plugins | Medium | None (risk in third-party plugins) | [packages/plugins/SECURITY.md](packages/plugins/SECURITY.md) |
 | @wabisabi/admin | Low | None | [packages/admin/SECURITY.md](packages/admin/SECURITY.md) |
 
