@@ -95,7 +95,7 @@ export class ScreenManager {
       x: 1,
       y: this._layout.headerHeight + 1, // below header (which includes its own separator)
       width: this._cols - taskWidth - (taskWidth > 0 ? 1 : 0), // -1 for vertical divider
-      height: this._rows - this._layout.headerHeight - this._layout.inputHeight - 1, // -1 for input separator
+      height: this._rows - this._layout.headerHeight - this._layout.inputHeight - 2, // up to the input separator, one row above the input
     };
   }
 

@@ -22,6 +22,12 @@ export class OutputPanel extends Panel {
 
   get isStreaming(): boolean { return this._isStreaming; }
 
+  /** The line being streamed is not in the buffer yet, but it takes a row. */
+  override get maxScroll(): number {
+    const streaming = this._isStreaming && this.currentLine ? 1 : 0;
+    return Math.max(0, this.lines.length + streaming - this.visibleHeight);
+  }
+
   /** Start a new streaming session */
   startStream(): void {
     this._isStreaming = true;
