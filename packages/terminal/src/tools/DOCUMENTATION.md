@@ -155,7 +155,8 @@ de la instalación de Git (`findShell`, en `shell.ts`); sin Git para Windows, la
 
 - No se usa PowerShell: la lista de comandos bloqueados está escrita para sintaxis de bash.
 - No se usa el `bash` del PATH: `System32\bash.exe` es WSL, otro sistema con sus propios ficheros.
-- La extensión tiene su propia tool `bash` (`vscode/src/tool-executor.ts`), que en Windows usa `cmd.exe`.
+- La extensión tiene su propia tool `bash` (`vscode/src/tool-executor.ts`). En Windows usa el mismo Git Bash;
+  en macOS y Linux, `/bin/sh`. La búsqueda es común: `findGitBash`, en `core/src/shell.ts`.
 
 ## Truncado
 
