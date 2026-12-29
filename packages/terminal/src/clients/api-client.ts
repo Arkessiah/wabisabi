@@ -10,6 +10,8 @@ import type { ToolSpec } from "../tools/index.js";
 import type { ProvidersConfig } from "../config/schema.js";
 import { OllamaCluster, type ClusterNodeStatus } from "./ollama-cluster.js";
 import { authManager } from "../auth/index.js";
+import { tr } from "../services/language.js";
+import { configSources, currentRoute, ModelRouteError, SOURCE_NAMES, type ModelRoute, type Source } from "../services/model-route.js";
 import { assertRunsLocally, isLocalOnly, PrivacyBlockedError } from "../services/privacy-gate.js";
 import { SUBAGENT_ROLE_HEADER, type SubagentRole } from "@wabisabi/core";
 
@@ -214,6 +216,17 @@ export type ContributeResult =
   | { kind: "rejected"; status: number; message: string }
   | { kind: "unknown" };
 
+export type SourceModels = { ok: true; models: string[] } | { ok: false; error: string };
+
+function isRouted(route: ModelRoute | undefined): route is ModelRoute {
+  return Boolean(route?.sources || route?.source);
+}
+
+/** Ollama lists `name:latest` for what everyone calls `name`. */
+function hasModel(models: string[], model: string): boolean {
+  return models.includes(model) || models.includes(`${model}:latest`);
+}
+
 export class ApiClient {
   private substratumUrl: string;
   private substratumEnabled: boolean;
@@ -277,10 +290,15 @@ export class ApiClient {
    */
   private async getProviderUrl(): Promise<string> {
     const local = isLocalOnly(this.privacy);
-    if (!this.providerChecked || local !== this.detectedAsLocal) {
+    const routed = !local && isRouted(currentRoute());
+    if (routed) this.providerChecked = false; // Detect again if the choice is ever dropped.
+    else if (!this.providerChecked || local !== this.detectedAsLocal) {
       await this.detectProvider();
     }
     if (local) return this.localChatUrl();
+
+    const picked = await this.pickedSource();
+    if (picked) return this.sourceChatUrl(picked);
 
     if (this.activeProvider === "ollama") {
       const node = this.ollamaCluster.getActiveNode();
@@ -294,6 +312,94 @@ export class ApiClient {
       }
     }
     return `${this.substratumUrl}/v1/chat/completions`;
+  }
+
+  /**
+   * The source the user picked for this client's model, or null when nothing was
+   * picked. Throws when the choice cannot be followed: guessing would send the code
+   * somewhere the user did not choose.
+   */
+  async pickedSource(): Promise<Source | null> {
+    const route = currentRoute();
+    if (!isRouted(route)) return null;
+    // A subagent's model may not be the one picked: it is looked up like a typed name.
+    const sources = route.sources ?? configSources();
+
+    if (this.model === SUBSTRATUM_AUTO_MODEL) {
+      if (sources.includes("substratum") || route.source === "substratum") return "substratum";
+      throw new ModelRouteError(tr(
+        'El modelo "auto" lo elige Substratum, y Substratum no está marcado. Elige otro con /model.',
+        'Model "auto" is chosen by Substratum, and Substratum is not enabled. Pick a model with /model.',
+      ));
+    }
+    if (route.source && route.model === this.model) return route.source;
+    if (sources.length === 1) return sources[0];
+
+    const key = `${sources.join()}|${this.model}`;
+    if (this.lookedUp?.key !== key) this.lookedUp = { key, source: await this.findModel(this.model, sources) };
+    return this.lookedUp.source;
+  }
+
+  /** The first of `sources` that has the model. Throws if none has it or one cannot tell. */
+  async findModel(model: string, sources: Source[]): Promise<Source> {
+    for (const source of sources) {
+      const list = await this.listSource(source);
+      // Going on would answer from another source because this one is down.
+      if (!list.ok) {
+        throw new ModelRouteError(tr(
+          `No se puede saber dónde está "${model}": ${list.error}. Elige otro modelo o cambia las fuentes (/sources).`,
+          `Cannot tell where "${model}" is: ${list.error}. Pick another model or change the sources (/sources).`,
+        ));
+      }
+      if (hasModel(list.models, model)) return source;
+    }
+    const names = sources.map((s) => SOURCE_NAMES[s]);
+    throw new ModelRouteError(tr(
+      `El modelo "${model}" no está en ${names.join(" ni en ")}. Mira los que hay con /model.`,
+      `Model "${model}" is not in ${names.join(" or ")}. See the available ones with /model.`,
+    ));
+  }
+
+  private lookedUp: { key: string; source: Source } | undefined;
+
+  /** No fallback here either: the source answers or it is an error. */
+  private async sourceChatUrl(source: Source): Promise<string> {
+    this.activeProvider = source;
+    this.providerAvailable = true;
+    this.activeNodeName = null;
+    if (source === "substratum") return `${this.substratumUrl}/v1/chat/completions`;
+
+    if (!this.ollamaCluster.hasHealthyNodes()) await this.ollamaCluster.checkAllNodes();
+    const node = this.ollamaCluster.getActiveNode();
+    if (!node) throw new ModelRouteError(tr(
+        "Ollama no responde. Arráncalo, o elige otro modelo con /model.",
+        "Ollama is not responding. Start it, or pick another model with /model.",
+      ));
+    this.activeNodeName = node.name;
+    return `${node.url}/v1/chat/completions`;
+  }
+
+  /** The models of one source. A source that fails is an error, never an empty list. */
+  async listSource(source: Source): Promise<SourceModels> {
+    if (source === "ollama") {
+      await this.ollamaCluster.checkAllNodes();
+      if (!this.ollamaCluster.hasHealthyNodes()) return { ok: false, error: tr("Ollama no responde", "Ollama is not responding") };
+      return { ok: true, models: this.ollamaCluster.getAllModels() };
+    }
+    if (isLocalOnly(this.privacy)) return { ok: false, error: tr('la privacidad es "local"', 'privacy is "local"') };
+    try {
+      const res = await fetch(`${this.substratumUrl}/v1/models`, {
+        headers: await this.getHeaders(),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (res.status === 401 || res.status === 403) return { ok: false, error: tr("Substratum pide iniciar sesión (wabisabi login)", "Substratum needs you to log in (wabisabi login)") };
+      if (!res.ok) return { ok: false, error: tr(`Substratum respondió HTTP ${res.status}`, `Substratum answered HTTP ${res.status}`) };
+      const data = (await res.json()) as { data?: Array<{ id: string }> };
+      if (!Array.isArray(data.data)) return { ok: false, error: tr("Substratum envió una lista que no se entiende", "Substratum sent a list that cannot be read") };
+      return { ok: true, models: [SUBSTRATUM_AUTO_MODEL, ...data.data.map((m) => m.id).filter((id) => id !== SUBSTRATUM_AUTO_MODEL)] };
+    } catch {
+      return { ok: false, error: tr("Substratum no responde", "Substratum is not responding") };
+    }
   }
 
   /** Under "local" there is no fallback: a healthy Ollama node or an error. */
@@ -476,9 +582,9 @@ export class ApiClient {
     return headers;
   }
 
-  /** The session token may need a refresh at Substratum, and Ollama has no use for it. */
-  private async chatHeaders(): Promise<Record<string, string>> {
-    if (!isLocalOnly(this.privacy)) return this.getHeaders();
+  /** The Substratum session goes to Substratum only: Ollama has no use for it. */
+  private async chatHeaders(url: string): Promise<Record<string, string>> {
+    if (url === `${this.substratumUrl}/v1/chat/completions`) return this.getHeaders();
     return {
       "Content-Type": "application/json",
       ...(this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {}),
@@ -576,7 +682,7 @@ export class ApiClient {
 
   async chat(prompt: string): Promise<string> {
     const url = await this.chatUrl();
-    const headers = await this.chatHeaders();
+    const headers = await this.chatHeaders(url);
     const response = await this.fetchRetry(
       url,
       {
@@ -616,7 +722,7 @@ export class ApiClient {
 
     try {
       const url = await this.chatUrl();
-      const headers = await this.chatHeaders();
+      const headers = await this.chatHeaders(url);
       if (this.subagentRole && url === `${this.substratumUrl}/v1/chat/completions`) {
         headers[SUBAGENT_ROLE_HEADER] = this.subagentRole;
       }
@@ -650,7 +756,7 @@ export class ApiClient {
       const providerUrl = this.activeProvider === "ollama"
         ? (this.activeNodeName ? this.ollamaCluster.getStatus().find(n => n.name === this.activeNodeName)?.url : this.substratumUrl) || this.substratumUrl
         : this.substratumUrl;
-      const errorMsg = error instanceof PrivacyBlockedError
+      const errorMsg = error instanceof PrivacyBlockedError || error instanceof ModelRouteError
         ? error.message
         : !this.providerAvailable && !reachedProvider(error)
         ? `No AI providers available. Configure Substratum or Ollama via 'wabisabi config --wizard'.`
@@ -691,7 +797,7 @@ export class ApiClient {
     }
 
     const url = await this.chatUrl();
-    const headers = await this.chatHeaders();
+    const headers = await this.chatHeaders(url);
     const response = await this.fetchRetry(
       url,
       {
@@ -979,7 +1085,8 @@ export class ApiClient {
     pathSuffix: string,
     init: RequestInit & { signalTimeoutMs?: number } = {},
   ): Promise<T | null> {
-    if (isLocalOnly(this.privacy)) return null;
+    const sources = currentRoute()?.sources;
+    if (isLocalOnly(this.privacy) || (sources && !sources.includes("substratum"))) return null;
     try {
       const headers = await this.getHeaders();
       const controller = new AbortController();

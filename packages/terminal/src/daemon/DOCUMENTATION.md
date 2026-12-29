@@ -81,23 +81,37 @@ SIGTERM / SIGINT / `POST /shutdown` → cierra el servidor y borra el lock. **So
 sigue siendo suyo** (`pid` coincide): si otra instancia tomó el relevo, borrar su lock la dejaría
 huérfana. `/shutdown` responde **antes** de apagarse para que el llamante no vea un socket caído.
 
-## Privacidad «local»
+## Fuentes de los modelos y privacidad «local»
 
-El daemon es otro proceso: no ve el `--privacy local` ni el menú de quien crea el objetivo. Le llega así:
+El daemon es otro proceso: no ve lo que el usuario elige en su sesión (`/sources`, `/model`, Ctrl+P,
+`--privacy local`, el menú). Le llega así:
 
 - **Configuración** (global y del proyecto): se lee antes de cada petición, también con el daemon en marcha.
-- **Objetivo**: si se crea o se reanuda en un proceso en «local», lo guarda en su registro
-  (`privacy: "local"`). Activarlo en el menú o abrir la sesión con `--privacy local` restringe el que ya
-  tuviera. No se afloja: para quitarlo hay que crear otro objetivo. `goal show` lo indica.
+  Si dice «local», gana a todo lo demás.
+- **Objetivo**: guarda la elección de su sesión en su registro (`route`: fuentes, modelo y de dónde es;
+  `privacy: "local"` si es solo Ollama). Cambiarla en la sesión la cambia en el objetivo, **en los dos
+  sentidos**, y el daemon la aplica en la siguiente petición, aunque esté a mitad de un turno. Reanudar
+  un objetivo desde un proceso en «local» también lo pasa a solo Ollama. `goal show` y `goal list` la enseñan.
 - **`wabisabi --privacy local daemon start`**: el proceso entero arranca en «local», incluidas las tareas
   programadas. Si ya hay un daemon corriendo no se aplica, y el comando sale con error.
 
-Gana lo más estricto. `createAgentBridge` ejecuta el turno, la auditoría y la cosecha dentro de
-`withPrivacy` (`services/privacy-gate.ts`), así que el nivel alcanza a todos los clientes y tools sin
-pasarlo como parámetro, y no se mezcla entre objetivos simultáneos. **Lo nuevo que haga un objetivo debe
-ir también ahí dentro.**
+Reglas (`services/model-route.ts`):
 
-Un daemon anterior a este cambio ignora el campo y lo borra al guardar: tras actualizar, reinícialo.
+- **El modelo elegido decide el destino.** Si esa fuente no responde, es un error: nunca se prueba con otra.
+- Un nombre escrito sin fuente se busca en las marcadas, en el orden en que se marcaron. Si una no
+  contesta, es un error: seguir daría la respuesta desde otro sitio.
+- Una sesión abierta en «local» (con `--privacy local` o por la configuración) no se afloja desde el selector
+  ni el menú: hay que abrirla de nuevo sin esa opción.
+- Un modelo que no está en la fuente se rechaza antes de guardarlo: el objetivo fallaría en cada turno.
+- Sin elegir nada, manda la configuración, como siempre.
+- **Solo el usuario escribe la elección** (`store.setChoice`). Lo que guarda el daemon al terminar un turno
+  conserva la que haya en disco, para no pisar un cambio hecho mientras trabajaba.
+
+`createAgentBridge` ejecuta el turno, la auditoría y la cosecha dentro de `withChoice`, así que la elección
+alcanza a todos los clientes y tools sin pasarla como parámetro, y no se mezcla entre objetivos
+simultáneos. **Lo nuevo que haga un objetivo debe ir también ahí dentro.**
+
+Un daemon anterior a este cambio ignora estos campos y los borra al guardar: tras actualizar, reinícialo.
 
 ## Comandos
 

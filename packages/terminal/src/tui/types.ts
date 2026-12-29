@@ -29,7 +29,7 @@ export interface SpinnerHandle {
 
 // ── Command Palette ──────────────────────────────────────────
 
-export type PaletteSection = "agents" | "models" | "tokens" | "providers" | "sessions" | "profiles" | "strategies" | "settings";
+export type PaletteSection = "agents" | "sources" | "models" | "tokens" | "providers" | "sessions" | "profiles" | "strategies" | "settings";
 
 export interface PaletteItem {
   id: string;
@@ -38,6 +38,15 @@ export interface PaletteItem {
   icon?: string;
   active?: boolean;
   section: PaletteSection;
+  /** Heading of the section, when its id is not clear enough. */
+  sectionTitle?: string;
+}
+
+/** The part of the palette that belongs to the running agent. */
+export interface PaletteChoices {
+  items(): PaletteItem[];
+  /** Returns false when the item is not one of its own. */
+  choose(result: PaletteResult): Promise<boolean>;
 }
 
 export interface PaletteResult {
@@ -73,6 +82,8 @@ export interface TerminalIO {
 
   // Overlays
   openCommandPalette(items: PaletteItem[]): Promise<PaletteResult | null>;
+  /** What Ctrl+P shows and does about sources and models. */
+  setPaletteChoices?(choices: PaletteChoices): void;
 
   // Screen
   clearOutput(): void;

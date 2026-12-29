@@ -65,7 +65,25 @@ import { BUILD_AGENT } from "./build/definition.js";
 import type { AgentDefinition } from "./definition.js";
 import { PLAN_AGENT } from "./plan/definition.js";
 import { SEARCH_AGENT } from "./search/definition.js";
-import { isLocalOnly, isProcessLocal } from "../services/privacy-gate.js";
+import { isConfigLocal, isLocalOnly } from "../services/privacy-gate.js";
+import {
+  activeSources,
+  currentRoute,
+  describeRoute,
+  isLockedLocal,
+  lockLocal,
+  isProcessLocal,
+  ModelRouteError,
+  pickModel,
+  pickSources,
+  processChoice,
+  type Source,
+  SOURCE_NAMES,
+  SOURCES,
+} from "../services/model-route.js";
+import { tr } from "../services/language.js";
+import { modelItems, modelsItem, modelsText, sourceItems, sourcesText, summary } from "../tui/route-items.js";
+import type { PaletteChoices } from "../tui/types.js";
 import { agentCallProblem, isReadOnlyAgent, MUTATING_TOOLS } from "./tool-gate.js";
 import { cortexEngine } from "../cortex/index.js";
 import {
@@ -246,7 +264,8 @@ export abstract class BaseAgent {
             chalk.dim("  ──────────────────────────────────\n") +
             "  /help             Show this help\n" +
             "  /clear            Clear screen\n" +
-            "  /model <name>     Change model\n" +
+            "  /model [name]     Pick the model from a list, or by name\n" +
+            "  /sources [...]    Where models come from: ollama, substratum, or both\n" +
             "  /status           Show current status\n" +
             "  /tools            List available tools\n" +
             "  /skills           List project skills\n" +
@@ -309,15 +328,40 @@ export abstract class BaseAgent {
       }
 
       case "model":
-        if (parts[1]) {
+        if (parts[1] && (parts[2] || currentRoute())) {
+          const source = parts[2]?.toLowerCase() as Source | undefined;
+          if (source && !activeSources().includes(source)) {
+            this.io.writeOutput(chalk.yellow(`  ${tr("Esa fuente no está marcada", "That source is not enabled")}: ${parts[2]} (/sources)`));
+            return true;
+          }
+          try {
+            // Before keeping it anywhere: a goal with a mistyped model fails every turn.
+            const found = await this.client.findModel(parts[1], source ? [source] : activeSources());
+            if (!source) configManager.update("model", parts[1]);
+            await this.useModel(parts[1], found);
+          } catch (error) {
+            if (!(error instanceof ModelRouteError)) throw error;
+            this.io.writeOutput(chalk.yellow(`  ${error.message}`));
+          }
+        } else if (parts[1]) {
           this.client.model = parts[1];
           configManager.update("model", parts[1]);
-          this.io.writeOutput(chalk.green(`  Model changed to: ${parts[1]} (saved)`));
+          this.io.writeOutput(chalk.green(`  ${tr("Modelo", "Model")}: ${parts[1]} ${tr("(guardado)", "(saved)")}`));
           this.io.updateHeader({ model: parts[1] });
         } else {
-          this.io.writeOutput(`  Current model: ${chalk.bold(this.client.model)}`);
+          this.io.writeOutput(`  ${tr("Modelo actual", "Current model")}: ${chalk.bold(this.client.model)}`);
+          await this.openModels();
         }
         return true;
+
+      case "sources": {
+        const wanted = parts.slice(1).map((p) => p.toLowerCase());
+        const unknown = wanted.find((w) => !(SOURCES as readonly string[]).includes(w));
+        if (unknown) this.io.writeOutput(chalk.yellow(`  ${tr("No existe la fuente", "Unknown source")}: ${unknown}\n${sourcesText()}`));
+        else if (wanted.length) await this.useSources(wanted as Source[]);
+        else await this.openSources();
+        return true;
+      }
 
       case "status": {
         const sessionId = sessionManager.getCurrent()?.id || "none";
@@ -636,9 +680,11 @@ export abstract class BaseAgent {
             currentModel: this.client.model,
             currentProvider: this.client.getActiveProvider(),
             tokens: this.totalTokens,
+            choices: this.paletteChoices.items(),
             contextUsage: this.lastPromptTokens / ramManager.getEffectiveContextLimit(getModelContextLimit(this.client.model)),
           });
-          await this.io.openCommandPalette(items);
+          const result = await this.io.openCommandPalette(items);
+          if (result) await this.paletteChoices.choose(result);
         } else {
           const category = parts[1] as import("../services/menu-system.js").MenuCategory | undefined;
           if (category) {
@@ -1093,23 +1139,131 @@ export abstract class BaseAgent {
     }
   }
 
-  /** The daemon does not see this process's "local": leave it on the session's goal. */
-  private async keepGoalLocal(): Promise<void> {
+  /** To notice that the privacy menu undid "local", which leaves nothing picked. */
+  private wasLocal = isProcessLocal();
+
+  /** The daemon does not see what is picked here: leave it on the session's goal. */
+  private async syncGoalChoice(): Promise<void> {
+    const choice = processChoice();
+    const loosened = this.wasLocal && !isProcessLocal();
+    this.wasLocal = isProcessLocal();
     const sessionId = sessionManager.getCurrent()?.id;
-    if (!sessionId || !isProcessLocal()) return;
+    // Nothing picked here: the goal keeps what it had.
+    if (!sessionId || (!choice.route && !loosened)) return;
 
     const { GoalStore } = await import("../goal/store.js");
-    const { restrictGoal } = await import("../goal/actions.js");
     const store = new GoalStore();
     const goal = store.get(sessionId);
-    if (!goal || goal.privacy === "local") return;
+    if (!goal || goal.status === "complete") return;
+    if (JSON.stringify([goal.privacy, goal.route]) === JSON.stringify([choice.privacy, choice.route])) return;
 
-    const res = restrictGoal(store, sessionId);
+    const what = choice.route ? `: ${describeRoute(choice.route)}` : "";
     this.io.writeOutput(
-      res.ok
-        ? chalk.dim("\n  El objetivo de esta sesion usara solo modelos locales tambien en el daemon.\n")
-        : chalk.yellow(`\n  El objetivo de esta sesion puede seguir usando la nube en el daemon: ${res.error}\n`),
+      store.setChoice(sessionId, choice)
+        ? chalk.dim(`\n  ${tr("El objetivo de esta sesión usará lo mismo en el daemon", "This session's goal will use the same in the daemon")}${what}.\n`)
+        : chalk.yellow(`\n  ${tr("No se pudo guardar en el objetivo: el daemon seguirá usando lo de antes.", "Could not save it in the goal: the daemon will keep using what it had.")}\n`),
     );
+  }
+
+  /** Ctrl+P, /menu, /sources and /model all end here. */
+  private readonly paletteChoices: PaletteChoices = {
+    items: () => [...sourceItems(), modelsItem(this.client.model)],
+    choose: async (result) => {
+      if (result.section === "sources") {
+        await this.toggleSource(result.itemId as Source);
+        await this.openSources();
+      } else if (result.section === "models") {
+        await this.openModels();
+      } else {
+        return false;
+      }
+      return true;
+    },
+  };
+
+  /** Stays open so several can be ticked; Esc closes it. */
+  private async openSources(): Promise<void> {
+    if (!this.io.isTui) {
+      this.io.writeOutput(sourcesText());
+      return;
+    }
+    for (;;) {
+      const result = await this.io.openCommandPalette(sourceItems());
+      if (!result) return;
+      await this.toggleSource(result.itemId as Source);
+    }
+  }
+
+  private async toggleSource(source: Source): Promise<void> {
+    const now = activeSources();
+    await this.useSources(now.includes(source) ? now.filter((s) => s !== source) : [...now, source]);
+  }
+
+  private async useSources(sources: Source[]): Promise<void> {
+    if (sources.length === 0) {
+      this.io.writeOutput(chalk.yellow(`  ${tr("Deja marcada al menos una fuente.", "Keep at least one source.")}`));
+      return;
+    }
+    if (isConfigLocal() && sources.some((s) => s !== "ollama")) {
+      this.io.writeOutput(chalk.yellow(`  ${tr(
+        'Tu configuración o la de este proyecto dice "local": solo se puede usar Ollama. Se cambia con: wabisabi privacy --set hybrid',
+        'Your config or this project\'s says "local": only Ollama can be used. To change it: wabisabi privacy --set hybrid',
+      )}`));
+      return;
+    }
+    if (isLockedLocal() && sources.some((s) => s !== "ollama")) {
+      this.io.writeOutput(chalk.yellow(`  ${tr(
+        'Esta sesión se abrió en "local": solo usa Ollama. Para usar otras fuentes, ábrela sin --privacy local.',
+        'This session was opened as "local": it only uses Ollama. To use other sources, open it without --privacy local.',
+      )}`));
+      return;
+    }
+    pickSources(sources);
+    this.io.writeOutput(chalk.green(`  ${summary(sources)}`));
+    await this.showDestination();
+    await this.syncGoalChoice();
+  }
+
+  /** Say where the current model runs, or what to do when the choice leaves it out. */
+  private async showDestination(): Promise<void> {
+    let provider = activeSources().map((s) => SOURCE_NAMES[s]).join(" + ");
+    try {
+      const source = isProcessLocal() ? "ollama" : await this.client.pickedSource();
+      if (source) provider = SOURCE_NAMES[source];
+    } catch (error) {
+      this.io.writeOutput(chalk.yellow(`  ${error instanceof Error ? error.message : String(error)}`));
+    }
+    this.io.updateHeader({ model: this.client.model, provider });
+  }
+
+  private async openModels(): Promise<void> {
+    const spinner = this.io.showSpinner(tr("Buscando modelos...", "Looking for models..."));
+    const sources: Source[] = isConfigLocal() ? ["ollama"] : activeSources();
+    const lists = await Promise.all(sources.map(async (source) => ({ source, list: await this.client.listSource(source) })));
+    spinner.stop();
+
+    for (const { list } of lists) if (!list.ok) this.io.writeOutput(chalk.yellow(`  ⚠ ${list.error}`));
+    const items = modelItems(lists, this.client.model, processChoice().route?.source);
+    if (items.length === 0) {
+      this.io.writeOutput(chalk.yellow(`  ${tr("No hay modelos que elegir.", "There are no models to pick.")}`));
+      return;
+    }
+    if (!this.io.isTui) {
+      this.io.writeOutput(modelsText(items));
+      return;
+    }
+    const result = await this.io.openCommandPalette(items);
+    if (!result) return;
+    const cut = result.itemId.indexOf("|");
+    await this.useModel(result.itemId.slice(cut + 1), result.itemId.slice(0, cut) as Source);
+  }
+
+  private async useModel(model: string, source: Source): Promise<void> {
+    pickModel(model, source);
+    this.client.model = model;
+    this.io.writeOutput(chalk.green(`  ${tr("Modelo", "Model")}: ${model} · ${SOURCE_NAMES[source]}`));
+    await this.showDestination();
+    await this.syncGoalChoice();
   }
 
   /**
@@ -1450,6 +1604,7 @@ export abstract class BaseAgent {
   }
 
   async run(resumeSessionId?: string): Promise<void> {
+    if (this.opts.privacy === "local") lockLocal();
     // Onboarding on first run
     if (isFirstRun()) {
       await runOnboarding();
@@ -1460,6 +1615,7 @@ export abstract class BaseAgent {
 
     // Initialize I/O
     await this.io.init();
+    this.io.setPaletteChoices?.(this.paletteChoices);
 
     this.io.writeOutput(this.definition.header);
 
@@ -1593,8 +1749,8 @@ export abstract class BaseAgent {
 
     try {
       while (true) {
-        // Here and not in the menu: it also covers a session resumed with --privacy local.
-        await this.keepGoalLocal();
+        // Here and not only in the menu: it also covers a session resumed with --privacy local.
+        await this.syncGoalChoice();
         const input = await this.io.readInput(`\n${agentLabel} ${chalk.green(">")} `);
         const trimmed = input.trim();
 

@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from "fs
 import { join } from "path";
 import { homedir } from "os";
 import { atomicWriteFileSync } from "../utils/atomic-write.js";
+import type { Choice } from "../services/model-route.js";
 import { SessionGoalSchema, MAX_OBJECTIVE_CHARS, type SessionGoal } from "./schema.js";
 
 /** Session ids come from our own generator; validate before touching the FS anyway. */
@@ -74,13 +75,19 @@ export class GoalStore {
   /**
    * Write only if the stored goal still has the same id.
    * Stale-write guard: a loop that was mid-tick when the user cleared the goal
-   * and started a new one must not resurrect the old state. For the same reason a
-   * "local" set during that tick survives it.
+   * and started a new one must not resurrect the old state. What the user
+   * picked during that tick survives it: the loop never decides it.
    */
   saveIfCurrent(goal: SessionGoal): boolean {
     const current = this.get(goal.sessionId);
     if (current && current.id !== goal.id) return false;
-    return this.save(current?.privacy ? { ...goal, privacy: current.privacy } : goal);
+    return this.save(current ? { ...goal, privacy: current.privacy, route: current.route } : goal);
+  }
+
+  /** The user picked other sources or another model for this session. */
+  setChoice(sessionId: string, choice: Choice): boolean {
+    const current = this.get(sessionId);
+    return current !== null && this.save({ ...current, privacy: choice.privacy, route: choice.route });
   }
 
   clear(sessionId: string): void {

@@ -127,7 +127,7 @@ export class CommandPalette {
       const item = this.filtered[i];
       if (item.section !== currentSection) {
         currentSection = item.section;
-        rows.push({ type: "section", title: currentSection.charAt(0).toUpperCase() + currentSection.slice(1) });
+        rows.push({ type: "section", title: item.sectionTitle ?? currentSection.charAt(0).toUpperCase() + currentSection.slice(1) });
       }
       if (i === this.selectedIndex) selectedVisualRow = rows.length;
       rows.push({ type: "item", index: i, item });

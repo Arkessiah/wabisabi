@@ -11,6 +11,7 @@ import type {
   SpinnerHandle,
   PaletteItem,
   PaletteResult,
+  PaletteChoices,
 } from "./types.js";
 import type { ActiveTask, PinnedItem } from "../ram/schema.js";
 import { TuiEngine } from "./index.js";
@@ -25,6 +26,7 @@ export class TuiTerminalIO implements TerminalIO {
   private _ctrlPHandler: ((items: PaletteItem[]) => Promise<PaletteResult | null>) | null = null;
   private _paletteItems: PaletteItem[] = [];
   private _tabHandler: (() => void) | null = null;
+  private choices: PaletteChoices | null = null;
 
   constructor() {
     this.engine = new TuiEngine();
@@ -79,9 +81,10 @@ export class TuiTerminalIO implements TerminalIO {
         contextUsage: 0,
         providers,
         providerStrategy: merged.providerStrategy || "hybrid-local-first",
+        choices: this.choices?.items(),
       });
       const result = await this.openCommandPalette(items);
-      if (result) {
+      if (result && !(await this.choices?.choose(result))) {
         if (result.section === "agents") {
           agentSwitcher.set(result.itemId as any);
         } else if (result.section === "strategies") {
@@ -96,6 +99,10 @@ export class TuiTerminalIO implements TerminalIO {
         }
       }
     });
+  }
+
+  setPaletteChoices(choices: PaletteChoices): void {
+    this.choices = choices;
   }
 
   destroy(): void {
@@ -181,9 +188,10 @@ export class TuiTerminalIO implements TerminalIO {
     currentProvider: string;
     tokens: { prompt: number; completion: number; total: number };
     contextUsage: number;
-    availableModels?: string[];
     providers?: import("../config/schema.js").ProvidersConfig;
     providerStrategy?: string;
+    /** Sources and model, from the running agent. */
+    choices?: PaletteItem[];
   }): PaletteItem[] {
     const items: PaletteItem[] = [];
 
@@ -198,16 +206,7 @@ export class TuiTerminalIO implements TerminalIO {
       });
     }
 
-    // Models section
-    const models = opts.availableModels || ["llama3.2", "codellama", "mistral", "mixtral", "deepseek-coder"];
-    for (const model of models) {
-      items.push({
-        id: model,
-        label: model,
-        active: model === opts.currentModel,
-        section: "models",
-      });
-    }
+    items.push(...(opts.choices ?? []));
 
     // Provider strategy section
     const strategies = [

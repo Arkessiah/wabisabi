@@ -21,7 +21,7 @@ import { harvestSkill } from "./harvest.js";
 import type { TranscriptFacts } from "./tick.js";
 import type { SessionGoal } from "./schema.js";
 import type { GoalStore } from "./store.js";
-import { withPrivacy } from "../services/privacy-gate.js";
+import { withChoice } from "../services/model-route.js";
 import type { SessionInfo } from "../session/types.js";
 import type { ApiClient } from "../clients/api-client.js";
 
@@ -32,7 +32,7 @@ export interface BridgeOptions {
   log?: (message: string) => void;
   /** Injectable for tests; defaults to the real session directory. */
   storage?: SessionStorage;
-  /** Where goals live. With it, a goal made "local" during a turn obeys from the next request. */
+  /** Where goals live. With it, what the user picks during a turn applies from the next request. */
   store?: Pick<GoalStore, "get">;
   /** Injectable for tests; defaults to a client built from user config. */
   cortex?: CortexClient;
@@ -124,7 +124,7 @@ export function createAgentBridge(options: BridgeOptions = {}) {
     },
   });
 
-  const sessionClient = async (session: SessionInfo): Promise<SessionAuditClient> => {
+  const sessionClient = async (session: SessionInfo, model: string): Promise<SessionAuditClient> => {
     // The daemon serves many projects and the config is shared: without this the
     // audit could go to another project's provider, or to the cloud from a
     // project that only uses Ollama. Same root as the turn itself.
@@ -134,14 +134,14 @@ export function createAgentBridge(options: BridgeOptions = {}) {
 
     // Temperature 0 like cortex, not the user's: at the server's default the same
     // model closed a half-done goal that it left open at 0.
-    const audit = { ...configManager.getMerged(), model: session.model, temperature: 0 };
+    const audit = { ...configManager.getMerged(), model, temperature: 0 };
     if (options.sessionClient) return options.sessionClient(audit);
     const { ApiClient } = await import("../clients/api-client.js");
     return new ApiClient(audit);
   };
 
   /** The session's own model, through the normal provider chain. */
-  const sessionDistiller = async (session: SessionInfo): Promise<Distiller | null> => {
+  const sessionDistiller = async (session: SessionInfo, model: string): Promise<Distiller | null> => {
     try {
       const { ApiClient } = await import("../clients/api-client.js");
       const { ProjectContext } = await import("../context/index.js");
@@ -150,10 +150,10 @@ export function createAgentBridge(options: BridgeOptions = {}) {
       // and this session's code must still obey its own "local".
       const root = new ProjectContext().detectProjectRoot(session.projectRoot);
       const privacy = configManager.readPrivacy("project", root) === "local" ? "local" : merged.privacy;
-      const client = new ApiClient({ ...merged, privacy, model: session.model });
+      const client = new ApiClient({ ...merged, privacy, model });
 
       return {
-        label: session.model,
+        label: model,
         run: async (prompt) => client.chat(prompt),
       };
     } catch {
@@ -161,12 +161,18 @@ export function createAgentBridge(options: BridgeOptions = {}) {
     }
   };
 
-  /** Everything a goal does runs in here: its level reaches every client and tool. */
+  /** The record on disk: the user may have picked something else since `goal` was read. */
+  const latest = (goal: SessionGoal): SessionGoal => {
+    const stored = options.store?.get(goal.sessionId);
+    return stored?.id === goal.id ? stored : goal;
+  };
+  const modelOf = (goal: SessionGoal, session: SessionInfo): string => latest(goal).route?.model ?? session.model;
+
+  /** Everything a goal does runs in here: its choice reaches every client and tool. */
   const underGoal = <T>(goal: SessionGoal, fn: () => T): T =>
-    withPrivacy(() => {
-      if (goal.privacy) return goal.privacy;
-      const stored = options.store?.get(goal.sessionId);
-      return stored?.id === goal.id ? stored.privacy : undefined;
+    withChoice(() => {
+      const { privacy, route } = latest(goal);
+      return { privacy, route };
     }, fn);
 
   const steps = {
@@ -221,7 +227,7 @@ export function createAgentBridge(options: BridgeOptions = {}) {
 
       // If it fails there is no fallback to the small model: its verdict is not
       // worth the same, and nobody would know which one closed the goal.
-      const client = await sessionClient(session);
+      const client = await sessionClient(session, modelOf(goal, session));
       try {
         return await runAudit(sessionAuditModel(client), goal.objective, last.content, evidence);
       } finally {
@@ -245,7 +251,7 @@ export function createAgentBridge(options: BridgeOptions = {}) {
           if (!session) return;
 
           const preferSmall = options.harvestModel === "small";
-          const primary = preferSmall ? smallDistiller() : await sessionDistiller(session);
+          const primary = preferSmall ? smallDistiller() : await sessionDistiller(session, modelOf(goal, session));
           const chosen = primary ?? smallDistiller();
 
           let usedLabel = chosen.label;
@@ -317,7 +323,7 @@ export function createAgentBridge(options: BridgeOptions = {}) {
       }
 
       const merged = configManager.getMerged();
-      const client = new ApiClient({ ...merged, model: session.model });
+      const client = new ApiClient({ ...merged, model: modelOf(goal, session) });
 
       const policy = options.autonomousTools ?? "read-only";
 
@@ -364,7 +370,12 @@ export function createAgentBridge(options: BridgeOptions = {}) {
         .join("\n\n");
 
       const result = await runHeadlessTurn(
-        client,
+        {
+          chatWithTools: (messages, tools) => {
+            client.model = modelOf(goal, session);
+            return client.chatWithTools(messages, tools);
+          },
+        },
         session,
         systemPrompt,
         prompt,

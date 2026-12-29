@@ -18,7 +18,7 @@ import chalk from "chalk";
 const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 const SLASH_COMMANDS = [
-  "/help", "/clear", "/model", "/status", "/tools", "/approve",
+  "/help", "/clear", "/model", "/sources", "/status", "/tools", "/approve",
   "/compact", "/export", "/menu", "/session", "/sessions",
   "/soul", "/ram", "/pin", "/pins", "/unpin", "/device",
   "/hat", "/profile", "/style", "/reset", "/oracle", "/goal",

@@ -1,5 +1,5 @@
 /**
- * "local" asked for in one process has to hold in another: the goal is created by
+ * What the user picks in one process has to hold in another: the goal is created by
  * the CLI and worked on by the daemon. In every test the config and the daemon's own
  * level stay "hybrid", so the goal's record is the only thing that can block.
  */
@@ -13,12 +13,14 @@ import { CortexClient } from "../../cortex/client.js";
 import { CortexConfigSchema } from "../../cortex/schema.js";
 import { start } from "../../daemon/index.js";
 import { PrivacyLevel, privacyManager } from "../../services/privacy-manager.js";
-import { isLocalOnly, withPrivacy } from "../../services/privacy-gate.js";
+import { ApiClient } from "../../clients/api-client.js";
+import { clearPick, lockLocal, pickModel, pickSources, processChoice, withChoice } from "../../services/model-route.js";
+import { isLocalOnly } from "../../services/privacy-gate.js";
 import { SessionStorage } from "../../session/storage.js";
 import { toolRegistry } from "../../tools/index.js";
 import { readTool } from "../../tools/read.js";
 import type { SessionInfo } from "../../session/types.js";
-import { createGoal, describeGoal, restrictGoal, resumeGoalAction } from "../actions.js";
+import { createGoal, describeGoal, resumeGoalAction } from "../actions.js";
 import { createAgentBridge } from "../bridge.js";
 import type { SessionGoal } from "../schema.js";
 import { GoalStore } from "../store.js";
@@ -55,6 +57,10 @@ beforeEach(() => {
   store = new GoalStore(join(dir, "goals"));
   privacyManager.setLevel(PrivacyLevel.LEVEL_2_HYBRID, { quiet: true });
 });
+afterEach(() => {
+  clearPick();
+  privacyManager.setLevel(PrivacyLevel.LEVEL_2_HYBRID, { quiet: true });
+});
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("el objetivo guarda el nivel con el que se pidio", () => {
@@ -62,34 +68,51 @@ describe("el objetivo guarda el nivel con el que se pidio", () => {
     expect(create().privacy).toBeUndefined();
     const goal = asLocal(create);
     expect(store.get("s1")?.privacy).toBe("local");
-    expect(describeGoal(goal)).toContain("local");
+    expect(describeGoal(goal)).toContain("solo Ollama");
   });
 
-  test("activarlo despues lo restringe; volver a hybrid o reanudar no lo afloja", () => {
+  test("sigue lo que se elige despues, en los dos sentidos", () => {
     create();
-    expect(restrictGoal(store, "s1").ok).toBe(true);
-    const stored = store.get("s1")!;
-    expect(stored.privacy).toBe("local");
-    store.save({ ...stored, status: "paused" });
+    store.setChoice("s1", asLocal(processChoice));
+    expect(store.get("s1")?.privacy).toBe("local");
+    pickSources(["substratum", "ollama"]);
+    pickModel("auto", "substratum");
+    store.setChoice("s1", processChoice());
+    expect(store.get("s1")?.privacy).toBeUndefined();
+    expect(store.get("s1")?.route).toEqual({ sources: ["substratum", "ollama"], model: "auto", source: "substratum" });
+    expect(describeGoal(store.get("s1")!)).toContain("Substratum + Ollama · auto");
+  });
+
+  test("elegir solo Ollama es lo mismo que --privacy local", () => {
+    pickSources(["ollama"]);
+    expect(create()).toMatchObject({ privacy: "local", route: { sources: ["ollama"] } });
+    // Loosened from the privacy menu, which came last.
+    privacyManager.setLevel(PrivacyLevel.LEVEL_2_HYBRID, { quiet: true });
+    expect(processChoice()).toEqual({});
+  });
+
+  test("reanudar en local lo restringe; sin elegir nada, conserva lo suyo", () => {
+    store.save({ ...create(), status: "paused" });
+    asLocal(() => resumeGoalAction(store, "s1"));
+    expect(store.get("s1")).toMatchObject({ status: "active", privacy: "local" });
+    store.save({ ...store.get("s1")!, status: "paused" });
     resumeGoalAction(store, "s1");
     expect(store.get("s1")).toMatchObject({ status: "active", privacy: "local" });
   });
 
-  test("reanudar en local lo restringe", () => {
-    store.save({ ...create(), status: "paused" });
-    asLocal(() => resumeGoalAction(store, "s1"));
-    expect(store.get("s1")?.privacy).toBe("local");
-  });
-
-  test("un ciclo que empezo antes no borra la restriccion al guardar", () => {
+  test("un ciclo que empezo antes no pisa lo elegido mientras tanto", () => {
     const old = create();
-    restrictGoal(store, "s1");
+    store.setChoice("s1", asLocal(processChoice));
     expect(store.saveIfCurrent({ ...old, turnsUsed: 1 })).toBe(true);
     expect(store.get("s1")).toMatchObject({ turnsUsed: 1, privacy: "local" });
+    const local = store.get("s1")!;
+    store.setChoice("s1", {});
+    store.saveIfCurrent({ ...local, turnsUsed: 2 });
+    expect(store.get("s1")?.privacy).toBeUndefined();
   });
 
-  test("restringir una sesion sin objetivo no crea nada", () => {
-    expect(restrictGoal(store, "s1").ok).toBe(false);
+  test("elegir en una sesion sin objetivo no crea nada", () => {
+    expect(store.setChoice("s1", { privacy: "local" })).toBe(false);
     expect(store.list()).toEqual([]);
   });
 
@@ -108,7 +131,7 @@ test("el nivel de un trabajo no se filtra a otro que corre a la vez", async () =
   const spy = spyOn(configManager, "readPrivacy").mockReturnValue(undefined);
   try {
     const seen = async () => (await Bun.sleep(5), isLocalOnly());
-    expect(await Promise.all([withPrivacy(() => "local", seen), withPrivacy(() => undefined, seen), seen()]))
+    expect(await Promise.all([withChoice(() => ({ privacy: "local" }), seen), withChoice(() => ({}), seen), seen()]))
       .toEqual([true, false, false]);
   } finally {
     spy.mockRestore();
@@ -120,11 +143,17 @@ describe("ninguna peticion del daemon sale a la nube por un objetivo local", () 
   let urls: string[];
   let spies: { mockRestore(): void }[];
   let storage: SessionStorage;
+  let down: string;
+  let models: string[];
+  let sessions: Array<string | null>;
   /** Runs on each model call; what it returns is the tool the model asks for. */
   let onRequest: () => string | undefined;
 
   beforeEach(async () => {
     urls = [];
+    down = "nada";
+    models = [];
+    sessions = [];
     onRequest = () => undefined;
     toolRegistry.register(readTool);
     mkdirSync(join(dir, "project"));
@@ -133,7 +162,7 @@ describe("ninguna peticion del daemon sale a la nube por un objetivo local", () 
     await storage.save(session(join(dir, "project")));
     const merged = configManager.getMerged();
     spies = [
-      spyOn(authManager, "getAuthHeaders").mockResolvedValue({}),
+      spyOn(authManager, "getAuthHeaders").mockResolvedValue({ Authorization: "Bearer SESION" }),
       spyOn(configManager, "getGlobalConfigPath").mockReturnValue(join(dir, "sin-config")),
       spyOn(configManager, "getMerged").mockReturnValue({
         ...merged,
@@ -144,9 +173,14 @@ describe("ninguna peticion del daemon sale a la nube por un objetivo local", () 
         },
       }),
     ];
-    globalThis.fetch = (async (url: string | URL) => {
+    globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
       urls.push(String(url));
+      if (String(url).startsWith(down)) throw new TypeError("down");
       const chat = String(url).endsWith("/chat/completions");
+      if (chat) {
+        models.push(JSON.parse(String(init?.body)).model);
+        sessions.push(new Headers(init?.headers).get("authorization"));
+      }
       const tool = chat ? onRequest() : undefined;
       if (tool) {
         const tool_calls = [{ id: "c", type: "function", function: { name: tool, arguments: '{"filePath":"package.json"}' } }];
@@ -199,11 +233,130 @@ describe("ninguna peticion del daemon sale a la nube por un objetivo local", () 
     const goal = create();
     onRequest = () => {
       if (store.get("s1")?.privacy) return undefined;
-      restrictGoal(store, "s1");
+      store.setChoice("s1", { privacy: "local" });
       return "read";
     };
     await bridge().dispatch(goal);
     expect(chats()).toEqual([`${CLOUD}/v1/chat/completions`, `${OLLAMA}/v1/chat/completions`]);
+  });
+
+  test("cambiar de modelo a mitad de turno cambia el destino de la siguiente peticion", async () => {
+    const goal = create();
+    onRequest = () => {
+      if (store.get("s1")?.route) return undefined;
+      store.setChoice("s1", { route: { sources: ["ollama", "substratum"], model: "otro", source: "ollama" } });
+      return "read";
+    };
+    await bridge().dispatch(goal);
+    expect(chats()).toEqual([`${CLOUD}/v1/chat/completions`, `${OLLAMA}/v1/chat/completions`]);
+    expect(models).toEqual(["m", "otro"]);
+  });
+
+  describe("el modelo elegido decide el destino", () => {
+    const ask = async (model: string) => {
+      const client = new ApiClient({ ...configManager.getMerged(), model });
+      const res = await client.chatWithTools([{ role: "user", content: "SECRETO" }], []);
+      client.destroy();
+      return res.choices[0]?.message.content ?? "";
+    };
+
+    test("con el mismo nombre en los dos sitios, va al que se eligio", async () => {
+      for (const [source, base] of [["ollama", OLLAMA], ["substratum", CLOUD]] as const) {
+        urls = [];
+        pickSources(["substratum", "ollama"]);
+        pickModel("m", source);
+        await ask("m");
+        expect(chats()).toEqual([`${base}/v1/chat/completions`]);
+      }
+    });
+
+    test("si el elegido no responde da error y no salta al otro, en los dos sentidos", async () => {
+      for (const [source, base] of [["ollama", OLLAMA], ["substratum", CLOUD]] as const) {
+        urls = [];
+        down = base;
+        pickSources(["ollama", "substratum"]);
+        pickModel("m", source);
+        expect(await ask("m")).toStartWith("Error:");
+        expect(chats().filter((u) => !u.startsWith(base))).toEqual([]);
+      }
+    }, 30_000);
+
+    test("al escribir la respuesta poco a poco tampoco salta a otra fuente", async () => {
+      down = OLLAMA;
+      pickSources(["ollama", "substratum"]);
+      pickModel("m", "ollama");
+      const client = new ApiClient({ ...configManager.getMerged(), model: "m" });
+      const stream = client.chatWithToolsStream([{ role: "user", content: "SECRETO" }], []);
+      await expect((async () => { while (!(await stream.next()).done); })()).rejects.toThrow("Ollama");
+      client.destroy();
+      expect(cloud()).toEqual([]);
+    }, 30_000);
+
+    test("solo Substratum no toca Ollama", async () => {
+      pickSources(["substratum"]);
+      await ask("m");
+      expect(urls).toEqual([`${CLOUD}/v1/chat/completions`]);
+    });
+
+    test("un nombre escrito a mano se busca en orden; si no esta, o no se sabe, no se envia nada", async () => {
+      pickSources(["ollama", "substratum"]);
+      await ask("m");
+      expect(chats()).toEqual([`${OLLAMA}/v1/chat/completions`]);
+      urls = [];
+      expect(await ask("no-existe")).toMatch(/no está en Ollama ni en Substratum|is not in Ollama or Substratum/);
+      down = OLLAMA;
+      expect(await ask("m")).toMatch(/Ollama no responde|Ollama is not responding/);
+      expect(chats()).toEqual([]);
+    });
+
+    test("el modelo de un subagente se busca aunque el usuario solo eligiera otro modelo", async () => {
+      pickModel("elegido", "ollama");
+      await ask("m");
+      expect(chats()).toEqual([`${CLOUD}/v1/chat/completions`]);
+    });
+
+    test("abierto en local, ni el selector ni el menu lo aflojan", async () => {
+      lockLocal();
+      expect(() => pickSources(["ollama", "substratum"])).toThrow();
+      privacyManager.setLevel(PrivacyLevel.LEVEL_2_HYBRID, { quiet: true });
+      await ask("m");
+      expect(chats()).toEqual([`${OLLAMA}/v1/chat/completions`]);
+      expect(processChoice().privacy).toBe("local");
+    });
+
+    test("auto sin Substratum se deniega", async () => {
+      const res = await withChoice(() => ({ route: { sources: ["ollama"] } }), () => ask("auto"));
+      expect(res).toMatch(/Substratum no está marcado|Substratum is not enabled/);
+      expect(chats()).toEqual([]);
+    });
+
+    test("la sesion de Substratum solo va a Substratum", async () => {
+      pickSources(["ollama", "substratum"]);
+      for (const source of ["ollama", "substratum"] as const) {
+        pickModel("m", source);
+        await ask("m");
+      }
+      expect(sessions).toEqual([null, "Bearer SESION"]);
+    });
+
+    test("la config en local manda sobre lo elegido", async () => {
+      const spy = spyOn(configManager, "readPrivacy").mockReturnValue("local");
+      try {
+        pickSources(["substratum"]);
+        await ask("m");
+        expect(cloud()).toEqual([]);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test("una fuente que falla no pasa por una lista vacia", async () => {
+      const client = new ApiClient({ ...configManager.getMerged(), model: "m" });
+      down = CLOUD;
+      expect(await client.listSource("substratum")).toMatchObject({ ok: false });
+      expect(await client.listSource("ollama")).toEqual({ ok: true, models: ["m"] });
+      client.destroy();
+    });
   });
 
   test("el modelo pequeno tampoco puede ser uno de la nube de Ollama", async () => {

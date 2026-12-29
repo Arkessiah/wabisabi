@@ -10,6 +10,8 @@ import chalk from "chalk";
 import { authManager } from "../auth/index.js";
 import { configManager } from "../config/index.js";
 import { resolveSubstratumUrl } from "../onboarding.js";
+import { tr } from "../services/language.js";
+import { currentRoute } from "../services/model-route.js";
 import { isLocalOnly, PrivacyBlockedError } from "../services/privacy-gate.js";
 
 export interface OracleUsage {
@@ -118,6 +120,14 @@ export async function askOracle(
 ): Promise<OracleAnswer> {
   if (isLocalOnly()) {
     throw new OracleError(new PrivacyBlockedError("the Oracle cannot be asked: it runs on Substratum").message);
+  }
+
+  const sources = currentRoute()?.sources;
+  if (sources && !sources.includes("substratum")) {
+    throw new OracleError(tr(
+      "El Oracle funciona en Substratum, y no está marcado en esta sesión (/sources).",
+      "The Oracle runs on Substratum, and Substratum is not enabled in this session (/sources).",
+    ));
   }
 
   const controller = new AbortController();

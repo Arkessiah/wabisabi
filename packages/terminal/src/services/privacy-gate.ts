@@ -6,10 +6,9 @@
  * cannot loosen the user's "local".
  */
 
-import { AsyncLocalStorage } from "async_hooks";
 import { configManager } from "../config/index.js";
 import { projectContext } from "../context/index.js";
-import { PrivacyLevel, privacyManager } from "./privacy-manager.js";
+import { isProcessLocal, workChoice } from "./model-route.js";
 
 /** A request the "local" level does not allow. Nothing was sent. */
 export class PrivacyBlockedError extends Error {
@@ -19,22 +18,15 @@ export class PrivacyBlockedError extends Error {
   }
 }
 
-const work = new AsyncLocalStorage<() => string | undefined>();
+export { isProcessLocal } from "./model-route.js";
 
-/**
- * Run `fn` under the level of the work it does, besides the process's own. The
- * daemon works for several sessions at once, so the level cannot be global; and a
- * parameter would have to reach every client and tool, where forgetting one is a leak.
- *
- * @param level read on every check, so it may tighten while `fn` runs
- */
-export function withPrivacy<T>(level: () => string | undefined, fn: () => T): T {
-  return work.run(level, fn);
-}
-
-/** Whether "local" was asked for in this process (`--privacy` or the menu), not in the config. */
-export function isProcessLocal(): boolean {
-  return privacyManager.getLevel() === PrivacyLevel.LEVEL_1_LOCAL_ONLY;
+/** "local" in the user's config or the project's: no choice made in a session loosens it. */
+export function isConfigLocal(root?: string): boolean {
+  const project = root
+    ? projectContext.detectProjectRoot(root)
+    : // Before a project is loaded, the one in the current folder already counts.
+      configManager.getProjectDir() ?? projectContext.detectProjectRoot();
+  return configManager.readPrivacy("global") === "local" || configManager.readPrivacy("project", project) === "local";
 }
 
 /**
@@ -46,17 +38,7 @@ export function isProcessLocal(): boolean {
  *   one that is loaded may be another. By default, the loaded one
  */
 export function isLocalOnly(requested?: string, root?: string): boolean {
-  const project = root
-    ? projectContext.detectProjectRoot(root)
-    : // Before a project is loaded, the one in the current folder already counts.
-      configManager.getProjectDir() ?? projectContext.detectProjectRoot();
-  return (
-    requested === "local" ||
-    isProcessLocal() ||
-    work.getStore()?.() === "local" ||
-    configManager.readPrivacy("global") === "local" ||
-    configManager.readPrivacy("project", project) === "local"
-  );
+  return requested === "local" || isProcessLocal() || workChoice()?.privacy === "local" || isConfigLocal(root);
 }
 
 /**
