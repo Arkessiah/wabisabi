@@ -79,8 +79,10 @@ function checkName(name: string): string {
   return id;
 }
 
+/** Where http is accepted: this machine, the local network, or Tailscale, which encrypts on its own. */
 function isPrivateHost(host: string): boolean {
   return (
+    host.endsWith(".ts.net") || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])(\.\d+){2}$/.test(host) || host.startsWith("[fd7a:115c:a1e0:") ||
     host === "localhost" || host === "[::1]" || host.endsWith(".local") ||
     /^(127|10)(\.\d+){3}$/.test(host) || /^192\.168(\.\d+){2}$/.test(host) || /^172\.(1[6-9]|2\d|3[01])(\.\d+){2}$/.test(host)
   );
@@ -116,9 +118,13 @@ function windowsPath({ name, url }: ApiService): string {
   return join(process.env.LOCALAPPDATA ?? "", "wabisabi-keys", `${name}-${id}.cred`);
 }
 
-/** Values go in the environment: arguments show up in the process list. */
+/**
+ * Values go in the environment: arguments show up in the process list. Only .NET
+ * calls, no cmdlets: opened from PowerShell 7, this one inherits its modules and
+ * cannot load the ones that encrypt.
+ */
 function powershell(script: string, values: Record<string, string>): string {
-  return execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference='Stop'; ${script}`], {
+  return execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference='Stop'; [void][Reflection.Assembly]::LoadWithPartialName('System.Security'); ${script}`], {
     encoding: "utf-8",
     stdio: ["ignore", "pipe", "ignore"],
     env: { ...process.env, ...values },
@@ -133,8 +139,8 @@ export const keyStore = {
     if (!existsSync(path)) return null;
     try {
       return powershell(
-        "$s = Get-Content -LiteralPath $env:WABI_PATH | ConvertTo-SecureString; " +
-          "(New-Object System.Management.Automation.PSCredential('k', $s)).GetNetworkCredential().Password",
+        "$b = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($env:WABI_PATH), $null, 'CurrentUser'); " +
+          "[Console]::Out.Write([Text.Encoding]::UTF8.GetString($b))",
         { WABI_PATH: path },
       ) || null;
     } catch {
@@ -156,7 +162,8 @@ export const keyStore = {
       } else if (platform() === "win32") {
         mkdirSync(dirname(windowsPath(service)), { recursive: true });
         powershell(
-          "ConvertTo-SecureString $env:WABI_KEY -AsPlainText -Force | ConvertFrom-SecureString | Set-Content -LiteralPath $env:WABI_PATH",
+          "$b = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($env:WABI_KEY), $null, 'CurrentUser'); " +
+            "[IO.File]::WriteAllBytes($env:WABI_PATH, $b)",
           { WABI_KEY: key, WABI_PATH: windowsPath(service) },
         );
       } else {

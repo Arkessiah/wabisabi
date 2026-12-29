@@ -6,7 +6,7 @@ import { join } from "path";
 import { authManager } from "../../auth/index.js";
 import { ApiClient } from "../../clients/api-client.js";
 import { configManager } from "../../config/index.js";
-import { addService, keyStore, listServices, removeService, type ApiService } from "../api-services.js";
+import { addService, checkService, keyStore, listServices, removeService, type ApiService } from "../api-services.js";
 import { clearPick, pickModel, pickSources, withChoice } from "../model-route.js";
 import { PrivacyLevel, privacyManager } from "../privacy-manager.js";
 
@@ -278,6 +278,18 @@ describe("anadir", () => {
       spies.push(fetched);
       await expect(addService(service, address, key)).rejects.toThrow();
       expect(fetched).not.toHaveBeenCalled();
+    });
+  }
+
+  const hosts: Array<[string, boolean]> = [
+    ["mac.equipo.ts.net", true], ["100.64.0.1", true], ["100.127.255.254", true],
+    ["100.63.0.1", false], ["100.128.0.1", false], ["ts.net.a.test", false], ["falsots.net", false],
+  ];
+  for (const [host, allowed] of hosts) {
+    test(`http en ${host}: ${allowed ? "se admite" : "se rechaza"}`, () => {
+      const check = () => checkService("tres", `http://${host}/v1`);
+      if (allowed) expect(check).not.toThrow();
+      else expect(check).toThrow("https");
     });
   }
 
