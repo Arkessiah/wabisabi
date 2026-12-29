@@ -15,7 +15,7 @@ export const SITE_NAME = "Wabi-Sabi";
 
 /** Descripción factual (answer-first) para máquinas: JSON-LD y llms.txt. */
 export const SITE_DESCRIPTION =
-  "Wabi-Sabi is an AI development platform with a token economy and autonomous coding agents for the terminal (CLI) and VS Code.";
+  "Wabi-Sabi is an AI development platform with autonomous coding agents for the terminal (CLI) and VS Code, and a planned token economy.";
 
 /**
  * Las cuentas dependen de un Substratum accesible desde el navegador. Sin

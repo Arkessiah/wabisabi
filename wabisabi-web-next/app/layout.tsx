@@ -13,7 +13,7 @@ import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
 
-const TITLE = "Wabi-Sabi - AI Coding Agents with a Token Economy";
+const TITLE = "Wabi-Sabi - AI Coding Agents with a Planned Token Economy";
 const DESCRIPTION = SITE_DESCRIPTION;
 
 export const metadata: Metadata = {
@@ -81,6 +81,7 @@ const jsonLd = {
       description: SITE_DESCRIPTION,
       license: "https://opensource.org/licenses/MIT",
       sameAs: [REPO_URL],
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
       author: { "@id": `${SITE_URL}/#person` },
     },
   ],

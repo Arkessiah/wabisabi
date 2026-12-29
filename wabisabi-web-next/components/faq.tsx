@@ -4,11 +4,11 @@
 const faqs = [
   {
     q: "What is Wabi-Sabi?",
-    a: "Wabi-Sabi is an AI development platform with a token-based economy. It ships autonomous coding agents for the terminal (CLI) and for VS Code that read, write and run code using local or cloud AI models.",
+    a: "Wabi-Sabi is an AI development platform. It ships autonomous coding agents for the terminal (CLI) and for VS Code that read, write and run code using local or cloud AI models. A token economy is planned.",
   },
   {
-    q: "How does the Wabi-Sabi token economy work?",
-    a: "Tokens pay for AI inference, storage and compute. You can buy them, or earn them by contributing idle CPU/GPU power to the network. Unused tokens can be sold on the marketplace, and accumulating volume unlocks Gold status with better rates.",
+    q: "How will the Wabi-Sabi token economy work?",
+    a: "It is planned and not available yet: today you cannot buy, earn or sell tokens. The idea is that tokens will pay for AI inference, storage and compute. You will be able to buy them or earn them by contributing idle CPU/GPU power, sell the ones you do not use, and reach Gold status with volume.",
   },
   {
     q: "Can I use Wabi-Sabi with local AI models?",

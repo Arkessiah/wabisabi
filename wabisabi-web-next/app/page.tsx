@@ -8,6 +8,7 @@ import {
   Shield,
   Globe,
   Zap,
+  Check,
   CreditCard,
   ChevronRight,
   Sparkles,
@@ -86,66 +87,13 @@ const stats = [
   { value: "MIT", label: "Open source" },
 ];
 
-const pricingPlans = [
-  {
-    name: "Free",
-    price: "$0",
-    period: "forever",
-    description: "Perfect for getting started",
-    features: [
-      "3 local models",
-      "Community support",
-      "1 project",
-      "Basic inference",
-    ],
-    gradient: "from-slate-400 to-slate-500",
-    popular: false,
-  },
-  {
-    name: "Pro",
-    price: "$29",
-    period: "month",
-    description: "For professional developers",
-    features: [
-      "50 models + API",
-      "500K tokens included",
-      "20 GPU hours",
-      "Priority support",
-      "Unlimited projects",
-    ],
-    gradient: "from-[#F97316] to-[#F97316]",
-    popular: true,
-  },
-  {
-    name: "Team",
-    price: "$99",
-    period: "month",
-    description: "For development teams",
-    features: [
-      "200 models",
-      "2M tokens included",
-      "100 GPU hours",
-      "Up to 10 team members",
-      "Team analytics",
-    ],
-    gradient: "from-slate-400 to-slate-500",
-    popular: false,
-  },
-  {
-    name: "Enterprise",
-    price: "Custom",
-    period: "",
-    description: "For large organizations",
-    features: [
-      "Unlimited models",
-      "Dedicated GPU cluster",
-      "SSO & SAML",
-      "SLA guarantee",
-      "24/7 support",
-    ],
-    gradient: "from-slate-400 to-slate-500",
-    popular: false,
-  },
+// Only what the open source code gives today. The app enforces no limit on
+// models or projects.
+const freePlanFeatures = [
+  "Terminal CLI and VS Code extension",
+  "Local models through Ollama",
+  "No account needed",
+  "MIT licensed source code",
 ];
 
 const slides = [
@@ -541,11 +489,15 @@ export default function HomePage() {
                 module: token_economy
               </span>
             </div>
-            <h2 className="text-3xl font-bold text-white mb-2">
+            <h2 className="flex flex-wrap items-center gap-x-3 gap-y-2 text-3xl font-bold text-white mb-3">
               Circular Economy
+              <span className="rounded-lg border border-[#F97316] px-3 py-1 text-sm font-medium text-[#F97316]">
+                Planned
+              </span>
             </h2>
-            <p className="text-slate-400 font-mono text-sm">
-              $ buy_earn_sell("--transform", compute_power)
+            <p className="text-slate-300 max-w-2xl">
+              None of this is available yet: you can&apos;t buy, earn or sell
+              tokens today. This is how it is meant to work.
             </p>
           </div>
 
@@ -715,86 +667,41 @@ export default function HomePage() {
         id="pricing"
         className="py-32 bg-white border-y border-slate-200"
       >
-        <div className="max-w-7xl mx-auto px-6">
-          <div className="text-center mb-16">
+        <div className="max-w-5xl mx-auto px-6 grid md:grid-cols-2 gap-12 items-center">
+          <div>
             <h2 className="text-4xl font-bold text-slate-800 mb-4">
-              Simple, transparent pricing
+              Free and open source
             </h2>
-            <p className="text-slate-500 max-w-xl mx-auto">
-              Choose the plan that fits your needs. Upgrade or downgrade
-              anytime.
+            <p className="text-lg text-slate-600">
+              Install it from source and use it with your own local models.
+              There are no paid plans yet.
             </p>
           </div>
 
-          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {pricingPlans.map((plan, index) => (
-              <div
-                key={plan.name}
-                className={`relative p-8 rounded-2xl bg-white border ${
-                  plan.popular
-                    ? "border-[#F97316] shadow-xl shadow-[#F97316]/20"
-                    : "border-slate-200 shadow-md"
-                } transition-all hover:shadow-lg`}
-              >
-                {plan.popular && (
-                  <div className="absolute -top-4 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-[#8B5CF6] text-xs font-medium text-white shadow-lg">
-                    Most Popular
-                  </div>
-                )}
-                <div className="mb-6">
-                  <h3 className="text-lg font-medium text-slate-600 mb-2">
-                    {plan.name}
-                  </h3>
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-4xl font-bold text-slate-800">
-                      {plan.price}
-                    </span>
-                    {plan.period && (
-                      <span className="text-slate-500">/{plan.period}</span>
-                    )}
-                  </div>
-                  <p className="text-sm text-slate-500 mt-1">
-                    {plan.description}
-                  </p>
-                </div>
-                <ul className="space-y-3 mb-8">
-                  {plan.features.map((feature, i) => (
-                    <li
-                      key={i}
-                      className="flex items-center gap-3 text-sm text-slate-600"
-                    >
-                      <div className="w-5 h-5 rounded-full bg-[#F97316]/10 flex items-center justify-center">
-                        <svg
-                          className="w-3 h-3 text-[#F97316]"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M5 13l4 4L19 7"
-                          />
-                        </svg>
-                      </div>
-                      {feature}
-                    </li>
-                  ))}
-                </ul>
-                <Link
-                  href="#install"
-                  className={`w-full py-3 rounded-xl font-medium flex items-center justify-center gap-2 transition-all ${
-                    plan.popular
-                      ? "bg-[#8B5CF6] text-white hover:opacity-90 shadow-lg"
-                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                  }`}
+          <div className="p-8 rounded-2xl bg-white border border-slate-200 shadow-md">
+            <h3 className="text-lg font-medium text-slate-600 mb-2">Free</h3>
+            <p className="text-4xl font-bold text-slate-800 mb-6">$0</p>
+            <ul className="space-y-3 mb-8">
+              {freePlanFeatures.map((feature) => (
+                <li
+                  key={feature}
+                  className="flex items-center gap-3 text-sm text-slate-600"
                 >
-                  Get Started
-                  <ChevronRight className="w-4 h-4" />
-                </Link>
-              </div>
-            ))}
+                  <Check
+                    className="w-4 h-4 flex-shrink-0 text-[#c2410c]"
+                    aria-hidden="true"
+                  />
+                  {feature}
+                </li>
+              ))}
+            </ul>
+            <Link
+              href="#install"
+              className="w-full py-3 rounded-xl font-medium flex items-center justify-center gap-2 transition-colors bg-slate-100 text-slate-700 hover:bg-slate-200"
+            >
+              Get Started
+              <ChevronRight className="w-4 h-4" />
+            </Link>
           </div>
         </div>
       </section>

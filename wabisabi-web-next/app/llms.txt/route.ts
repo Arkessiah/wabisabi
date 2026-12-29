@@ -16,11 +16,11 @@ subagents and keep persistent memory per user and team. Models are local
 (through Ollama) or cloud (through a Substratum account).
 
 ## Product
-- [Home](${SITE_URL}): overview of the platform, the agents and the token economy.
+- [Home](${SITE_URL}): overview of the platform, the agents and the planned token economy.
 - [Installation](${SITE_URL}/#install): from source; the CLI requires Bun and the extension VS Code 1.85+.
 - [Features](${SITE_URL}/#features): agents and subagents, workflows, team and user memory, distributed computing, model routing.
-- [Token economy](${SITE_URL}/#economy): buy tokens, earn them by contributing CPU/GPU compute, sell unused tokens, Gold status.
-- [Pricing](${SITE_URL}/#pricing): plans.
+- [Token economy](${SITE_URL}/#economy): planned, not available yet. Buy tokens, earn them by contributing CPU/GPU compute, sell unused tokens, Gold status.
+- [Pricing](${SITE_URL}/#pricing): free and open source; there are no paid plans yet.
 - [FAQ](${SITE_URL}/#faq): common questions.
 
 ## Source
