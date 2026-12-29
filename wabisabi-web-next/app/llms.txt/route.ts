@@ -1,4 +1,4 @@
-import { SITE_URL, SITE_DESCRIPTION, REPO_URL } from "@/lib/site";
+import { ACCOUNTS_OPEN, SITE_URL, SITE_DESCRIPTION, REPO_URL } from "@/lib/site";
 
 // llms.txt (llmstxt.org): índice en Markdown para agentes. No es factor de
 // ranking; se sirve por ser barato y útil para agentes. Generado en build.
@@ -27,7 +27,7 @@ subagents and keep persistent memory per user and team. Models are local
 - [GitHub repository](${REPO_URL}): source code, MIT license.
 
 ## Optional
-- [Sign in](${SITE_URL}/login): account access (not indexed).
+- [Sign in](${SITE_URL}/login): ${ACCOUNTS_OPEN ? "account access (not indexed)" : "accounts are not open yet"}.
 `;
   return new Response(body, {
     headers: { "content-type": "text/plain; charset=utf-8" },

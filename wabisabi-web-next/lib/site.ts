@@ -17,6 +17,13 @@ export const SITE_NAME = "Wabi-Sabi";
 export const SITE_DESCRIPTION =
   "Wabi-Sabi is an AI development platform with a token economy and autonomous coding agents for the terminal (CLI) and VS Code.";
 
+/**
+ * Las cuentas dependen de un Substratum accesible desde el navegador. Sin
+ * NEXT_PUBLIC_API_URL la web publicada llamaría al localhost del visitante, así
+ * que acceso, registro y panel muestran el aviso de próximamente.
+ */
+export const ACCOUNTS_OPEN = Boolean(process.env.NEXT_PUBLIC_API_URL?.trim());
+
 /** Autor/creador: proyecto PERSONAL, no una empresa (schema.org Person). */
 export const CREATOR_NAME = "Arkessiah";
 export const CREATOR_URL = "https://github.com/Arkessiah";

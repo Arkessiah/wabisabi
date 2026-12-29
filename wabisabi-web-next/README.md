@@ -54,6 +54,10 @@ Conecta con el API Gateway en `http://localhost:8080`:
 - `/v1/models` - List models
 - `/health` - Health check
 
+Sin `NEXT_PUBLIC_API_URL`, `/login` muestra un aviso de próximamente y `/dashboard`
+redirige a él. Para trabajar con cuentas en local:
+`NEXT_PUBLIC_API_URL=http://localhost:8080 bun run dev`.
+
 ## Deployment
 
 Ver `GUIA-DESPLIEGUE-COMPLETA.md` para instrucciones de despliegue.
