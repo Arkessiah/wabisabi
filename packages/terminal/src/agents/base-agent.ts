@@ -65,7 +65,7 @@ import { BUILD_AGENT } from "./build/definition.js";
 import type { AgentDefinition } from "./definition.js";
 import { PLAN_AGENT } from "./plan/definition.js";
 import { SEARCH_AGENT } from "./search/definition.js";
-import { isLocalOnly } from "../services/privacy-gate.js";
+import { isLocalOnly, isProcessLocal } from "../services/privacy-gate.js";
 import { agentCallProblem, isReadOnlyAgent, MUTATING_TOOLS } from "./tool-gate.js";
 import { cortexEngine } from "../cortex/index.js";
 import {
@@ -1093,6 +1093,25 @@ export abstract class BaseAgent {
     }
   }
 
+  /** The daemon does not see this process's "local": leave it on the session's goal. */
+  private async keepGoalLocal(): Promise<void> {
+    const sessionId = sessionManager.getCurrent()?.id;
+    if (!sessionId || !isProcessLocal()) return;
+
+    const { GoalStore } = await import("../goal/store.js");
+    const { restrictGoal } = await import("../goal/actions.js");
+    const store = new GoalStore();
+    const goal = store.get(sessionId);
+    if (!goal || goal.privacy === "local") return;
+
+    const res = restrictGoal(store, sessionId);
+    this.io.writeOutput(
+      res.ok
+        ? chalk.dim("\n  El objetivo de esta sesion usara solo modelos locales tambien en el daemon.\n")
+        : chalk.yellow(`\n  El objetivo de esta sesion puede seguir usando la nube en el daemon: ${res.error}\n`),
+    );
+  }
+
   /**
    * Interactive menu with keyboard navigation (legacy mode only).
    * Uses raw mode to capture arrow keys, enter, space, esc.
@@ -1574,6 +1593,8 @@ export abstract class BaseAgent {
 
     try {
       while (true) {
+        // Here and not in the menu: it also covers a session resumed with --privacy local.
+        await this.keepGoalLocal();
         const input = await this.io.readInput(`\n${agentLabel} ${chalk.green(">")} `);
         const trimmed = input.trim();
 

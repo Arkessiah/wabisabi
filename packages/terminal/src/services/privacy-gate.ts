@@ -6,6 +6,7 @@
  * cannot loosen the user's "local".
  */
 
+import { AsyncLocalStorage } from "async_hooks";
 import { configManager } from "../config/index.js";
 import { projectContext } from "../context/index.js";
 import { PrivacyLevel, privacyManager } from "./privacy-manager.js";
@@ -16,6 +17,24 @@ export class PrivacyBlockedError extends Error {
     super(`Blocked: privacy is "local", so ${what}. See: wabisabi privacy --show`);
     this.name = "PrivacyBlockedError";
   }
+}
+
+const work = new AsyncLocalStorage<() => string | undefined>();
+
+/**
+ * Run `fn` under the level of the work it does, besides the process's own. The
+ * daemon works for several sessions at once, so the level cannot be global; and a
+ * parameter would have to reach every client and tool, where forgetting one is a leak.
+ *
+ * @param level read on every check, so it may tighten while `fn` runs
+ */
+export function withPrivacy<T>(level: () => string | undefined, fn: () => T): T {
+  return work.run(level, fn);
+}
+
+/** Whether "local" was asked for in this process (`--privacy` or the menu), not in the config. */
+export function isProcessLocal(): boolean {
+  return privacyManager.getLevel() === PrivacyLevel.LEVEL_1_LOCAL_ONLY;
 }
 
 /**
@@ -33,7 +52,8 @@ export function isLocalOnly(requested?: string, root?: string): boolean {
       configManager.getProjectDir() ?? projectContext.detectProjectRoot();
   return (
     requested === "local" ||
-    privacyManager.getLevel() === PrivacyLevel.LEVEL_1_LOCAL_ONLY ||
+    isProcessLocal() ||
+    work.getStore()?.() === "local" ||
     configManager.readPrivacy("global") === "local" ||
     configManager.readPrivacy("project", project) === "local"
   );

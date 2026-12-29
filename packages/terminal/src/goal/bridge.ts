@@ -20,6 +20,8 @@ import { audit as runAudit, sessionAuditModel } from "./auditor.js";
 import { harvestSkill } from "./harvest.js";
 import type { TranscriptFacts } from "./tick.js";
 import type { SessionGoal } from "./schema.js";
+import type { GoalStore } from "./store.js";
+import { withPrivacy } from "../services/privacy-gate.js";
 import type { SessionInfo } from "../session/types.js";
 import type { ApiClient } from "../clients/api-client.js";
 
@@ -30,6 +32,8 @@ export interface BridgeOptions {
   log?: (message: string) => void;
   /** Injectable for tests; defaults to the real session directory. */
   storage?: SessionStorage;
+  /** Where goals live. With it, a goal made "local" during a turn obeys from the next request. */
+  store?: Pick<GoalStore, "get">;
   /** Injectable for tests; defaults to a client built from user config. */
   cortex?: CortexClient;
   /** Injectable for tests; defaults to the user's provider with the session's model. */
@@ -157,7 +161,15 @@ export function createAgentBridge(options: BridgeOptions = {}) {
     }
   };
 
-  return {
+  /** Everything a goal does runs in here: its level reaches every client and tool. */
+  const underGoal = <T>(goal: SessionGoal, fn: () => T): T =>
+    withPrivacy(() => {
+      if (goal.privacy) return goal.privacy;
+      const stored = options.store?.get(goal.sessionId);
+      return stored?.id === goal.id ? stored.privacy : undefined;
+    }, fn);
+
+  const steps = {
     readFacts: async (goal: SessionGoal): Promise<TranscriptFacts> => {
       const session = await storage.load(goal.sessionId);
       if (!session) {
@@ -392,5 +404,12 @@ export function createAgentBridge(options: BridgeOptions = {}) {
           `${result.iterations} iteraciones, fin=${result.stoppedBy}`,
       );
     },
+  };
+
+  return {
+    readFacts: steps.readFacts,
+    audit: (goal: SessionGoal, facts: TranscriptFacts) => underGoal(goal, () => steps.audit(goal, facts)),
+    onSettled: (goal: SessionGoal, reason: string) => underGoal(goal, () => steps.onSettled(goal, reason)),
+    dispatch: (goal: SessionGoal) => underGoal(goal, () => steps.dispatch(goal)),
   };
 }

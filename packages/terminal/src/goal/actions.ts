@@ -13,6 +13,7 @@ import { randomBytes } from "crypto";
 import { GoalStore } from "./store.js";
 import { MAX_OBJECTIVE_CHARS, type SessionGoal, type GoalStatus } from "./schema.js";
 import { resume as resumeGoal } from "./tick.js";
+import { isProcessLocal } from "../services/privacy-gate.js";
 import type { SessionInfo } from "../session/types.js";
 
 export interface CreateGoalInput {
@@ -73,6 +74,7 @@ export function createGoal(store: GoalStore, input: CreateGoalInput): ActionResu
     turnsUsed: 0,
     blockedStreak: 0,
     auditFailStreak: 0,
+    ...(isProcessLocal() ? { privacy: "local" as const } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -124,8 +126,14 @@ export function resumeGoalAction(store: GoalStore, sessionId: string): ActionRes
     }
     // Fresh tolerance: a goal the user deliberately revived should not die on
     // the same streak that stopped it.
-    return resumeGoal(goal, goal.statusReason === "aborted");
+    const resumed = resumeGoal(goal, goal.statusReason === "aborted");
+    return isProcessLocal() ? { ...resumed, privacy: "local" } : resumed;
   });
+}
+
+/** Keep the goal on local models from now on. There is no way back: see `schema.ts`. */
+export function restrictGoal(store: GoalStore, sessionId: string): ActionResult {
+  return transition(store, sessionId, (goal) => ({ ...goal, privacy: "local" }));
 }
 
 export function clearGoal(store: GoalStore, sessionId: string): { ok: boolean; error?: string } {
@@ -143,5 +151,5 @@ export function describeGoal(goal: SessionGoal): string {
         ? ` · ${goal.tokensUsed} tokens`
         : "";
 
-  return `[${goal.status}] ${goal.objective.split("\n")[0]?.slice(0, 60)} · turno ${goal.turnsUsed}${budget}`;
+  return `[${goal.status}] ${goal.objective.split("\n")[0]?.slice(0, 60)} · turno ${goal.turnsUsed}${budget}${goal.privacy ? " · privacidad local" : ""}`;
 }

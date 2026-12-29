@@ -9,8 +9,10 @@ import { writeTool } from "../../../tools/write.js";
 
 for (const tool of [readTool, writeTool, editTool, bashTool]) toolRegistry.register(tool);
 
-const bridge = createAgentBridge({ autonomousTools: "inherit", harvestSkills: false, log: (m) => console.log(m) });
-for (const sessionId of process.argv.slice(2)) {
+const args = process.argv.slice(2);
+const readOnly = args[0] === "--read-only";
+const bridge = createAgentBridge({ autonomousTools: readOnly ? "read-only" : "inherit", harvestSkills: false, log: (m) => console.log(m) });
+for (const sessionId of readOnly ? args.slice(1) : args) {
   const goal = new GoalStore().get(sessionId);
   if (!goal) throw new Error(`no goal for ${sessionId}`);
   await bridge.dispatch(goal);

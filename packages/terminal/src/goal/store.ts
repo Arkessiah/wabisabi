@@ -74,12 +74,13 @@ export class GoalStore {
   /**
    * Write only if the stored goal still has the same id.
    * Stale-write guard: a loop that was mid-tick when the user cleared the goal
-   * and started a new one must not resurrect the old state.
+   * and started a new one must not resurrect the old state. For the same reason a
+   * "local" set during that tick survives it.
    */
   saveIfCurrent(goal: SessionGoal): boolean {
     const current = this.get(goal.sessionId);
     if (current && current.id !== goal.id) return false;
-    return this.save(goal);
+    return this.save(current?.privacy ? { ...goal, privacy: current.privacy } : goal);
   }
 
   clear(sessionId: string): void {

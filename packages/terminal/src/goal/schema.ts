@@ -55,6 +55,13 @@ export const SessionGoalSchema = z.object({
   /** Consecutive failed or unavailable audits. */
   auditFailStreak: z.number().int().min(0).default(0),
 
+  /**
+   * "local" when it was asked for in the process that created or resumed the goal
+   * (`--privacy`, menu), which the daemon cannot see. It never loosens: only a new
+   * goal drops it. The config is not copied here; it is read before every request.
+   */
+  privacy: z.literal("local").optional(),
+
   /** Latest auditor note, for the user. */
   note: z.string().max(280).optional(),
   /** Why it settled, or 'resumed' as a kickoff signal. */

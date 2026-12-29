@@ -14,7 +14,7 @@ import {
 } from "./services/index.js";
 import type { CLIOptions, ContributeRequest } from "./clients/api-client.js";
 import { DEFAULT_TEMPERATURE } from "./config/schema.js";
-import { isLocalOnly, PrivacyBlockedError } from "./services/privacy-gate.js";
+import { isLocalOnly, isProcessLocal, PrivacyBlockedError } from "./services/privacy-gate.js";
 import { PRIVACY_LEVEL_BY_NAME, PrivacyLevel, type PrivacyName } from "./services/privacy-manager.js";
 import type { AccountSources } from "./wizard/account-wizard.js";
 import chalk from "chalk";
@@ -1153,6 +1153,10 @@ program
           console.log("   Sobrevive al cierre de la terminal. Párala con: wabisabi daemon stop");
         } else if (res.reason === "already-running") {
           console.log(`👻 Ya estaba corriendo (pid ${res.pid}, puerto ${res.port})`);
+          if (isProcessLocal()) {
+            console.error("❌ --privacy local no se ha aplicado: es de cuando arranca. Haz antes: wabisabi daemon stop");
+            process.exitCode = 1;
+          }
         } else {
           console.error(`❌ No arrancó: ${res.detail ?? res.reason}`);
           process.exitCode = 1;

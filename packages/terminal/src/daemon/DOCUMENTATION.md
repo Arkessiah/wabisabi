@@ -81,6 +81,24 @@ SIGTERM / SIGINT / `POST /shutdown` → cierra el servidor y borra el lock. **So
 sigue siendo suyo** (`pid` coincide): si otra instancia tomó el relevo, borrar su lock la dejaría
 huérfana. `/shutdown` responde **antes** de apagarse para que el llamante no vea un socket caído.
 
+## Privacidad «local»
+
+El daemon es otro proceso: no ve el `--privacy local` ni el menú de quien crea el objetivo. Le llega así:
+
+- **Configuración** (global y del proyecto): se lee antes de cada petición, también con el daemon en marcha.
+- **Objetivo**: si se crea o se reanuda en un proceso en «local», lo guarda en su registro
+  (`privacy: "local"`). Activarlo en el menú o abrir la sesión con `--privacy local` restringe el que ya
+  tuviera. No se afloja: para quitarlo hay que crear otro objetivo. `goal show` lo indica.
+- **`wabisabi --privacy local daemon start`**: el proceso entero arranca en «local», incluidas las tareas
+  programadas. Si ya hay un daemon corriendo no se aplica, y el comando sale con error.
+
+Gana lo más estricto. `createAgentBridge` ejecuta el turno, la auditoría y la cosecha dentro de
+`withPrivacy` (`services/privacy-gate.ts`), así que el nivel alcanza a todos los clientes y tools sin
+pasarlo como parámetro, y no se mezcla entre objetivos simultáneos. **Lo nuevo que haga un objetivo debe
+ir también ahí dentro.**
+
+Un daemon anterior a este cambio ignora el campo y lo borra al guardar: tras actualizar, reinícialo.
+
 ## Comandos
 
 ```bash
