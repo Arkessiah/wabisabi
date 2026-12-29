@@ -832,12 +832,13 @@ export default function HomePage() {
                   <Monitor className="w-5 h-5" />
                   VS Code Extension
                 </Link>
-                <Link
-                  href="/login"
-                  className="px-8 py-4 rounded-xl bg-white text-slate-700 font-medium hover:bg-slate-50 transition-colors shadow-md border border-slate-200"
+                <button
+                  type="button"
+                  disabled
+                  className="px-8 py-4 rounded-xl bg-slate-100 text-slate-500 font-medium border border-slate-200 cursor-not-allowed"
                 >
-                  Contact Sales
-                </Link>
+                  Contact Sales (coming soon)
+                </button>
               </div>
             </div>
           </div>
