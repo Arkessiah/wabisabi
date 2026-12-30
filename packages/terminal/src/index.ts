@@ -1,5 +1,6 @@
-#!/usr/bin/env bun
+#!/usr/bin/env -S bun --config=/dev/null --env-file=/dev/null
 
+import "./utils/launch-guard.js"; // First: see the file.
 import { Command, Option } from "commander";
 import {
   agentSwitcher,

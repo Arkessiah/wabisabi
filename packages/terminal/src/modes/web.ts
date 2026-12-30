@@ -11,6 +11,7 @@
  */
 
 import type { CLIOptions } from "../clients/api-client.js";
+import { launchFlags } from "../utils/bun-launch.js";
 import { resolve } from "path";
 import { randomBytes } from "crypto";
 
@@ -158,7 +159,7 @@ export async function webMode(opts: CLIOptions, port = 3333): Promise<void> {
       childEnv.SUBSTRATUM_URL = opts.providers.substratum.url;
     }
 
-    const child = Bun.spawn(["bun", ...args], {
+    const child = Bun.spawn(["bun", ...launchFlags(), ...args], {
       cwd: projectRoot,
       stdin: "pipe",
       stdout: "pipe",

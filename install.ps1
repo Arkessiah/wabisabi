@@ -87,9 +87,13 @@ New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 $LauncherPath = Join-Path $BinDir "wabisabi.cmd"
 $DistPath = Join-Path $TerminalDir "dist\index.js"
 
+# An empty file, so Bun loads neither .env nor bunfig.toml from the current folder.
+$EmptyPath = Join-Path $BinDir "empty"
+New-Item -ItemType File -Force -Path $EmptyPath | Out-Null
+
 @"
 @echo off
-"$BunPath" "$DistPath" %*
+"$BunPath" "--config=$EmptyPath" "--env-file=$EmptyPath" "$DistPath" %*
 "@ | Set-Content -Path $LauncherPath -Encoding ASCII
 
 Write-Ok "Launcher: $LauncherPath"

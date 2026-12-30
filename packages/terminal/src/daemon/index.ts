@@ -25,6 +25,7 @@ import { DaemonLogger, defaultLogDir, defaultLogPath } from "./logger.js";
 import { startServer, type DaemonServerHandle } from "./server.js";
 import { DaemonConfigSchema, type DaemonConfig, type DaemonStatus } from "./schema.js";
 import { isProcessLocal } from "../services/privacy-gate.js";
+import { launchFlags } from "../utils/bun-launch.js";
 
 export const DAEMON_VERSION = "1.0.0";
 
@@ -277,7 +278,7 @@ export async function start(
 
   // Only "local" is handed over: any other level would add nothing to the config.
   const privacy = isProcessLocal() ? ["--privacy", "local"] : [];
-  const child = spawn(process.execPath, [entrypoint, ...privacy, "daemon", "run"], {
+  const child = spawn(process.execPath, [...launchFlags(), entrypoint, ...privacy, "daemon", "run"], {
     detached: true,
     stdio: ["ignore", outFd, outFd],
     env: { ...process.env, [DAEMON_CHILD_ENV]: "1", [DAEMON_LOCK_ENV]: lockPath },

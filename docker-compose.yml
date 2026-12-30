@@ -57,7 +57,7 @@ services:
       - FORCE_COLOR=1
     stdin_open: true
     tty: true
-    command: ["bun", "run", "packages/terminal/dist/index.js", "interactive", "--ollama", "http://ollama:11434", "--model", "llama3.2"]
+    command: ["bun", "--config=/dev/null", "--env-file=/dev/null", "run", "packages/terminal/dist/index.js", "interactive", "--ollama", "http://ollama:11434", "--model", "llama3.2"]
 
   # ── Web UI (Optional) ──────────────────────────────────────────
   wabisabi-web:
@@ -78,7 +78,7 @@ services:
       - WABISABI_API_KEY=${WABISABI_API_KEY:-}
       - SUBSTRATUM_URL=${SUBSTRATUM_URL:-}
       - NODE_ENV=production
-    command: ["bun", "run", "packages/terminal/dist/index.js", "web", "--port", "3333", "--ollama", "http://ollama:11434"]
+    command: ["bun", "--config=/dev/null", "--env-file=/dev/null", "run", "packages/terminal/dist/index.js", "web", "--port", "3333", "--ollama", "http://ollama:11434"]
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3333"]
       interval: 30s

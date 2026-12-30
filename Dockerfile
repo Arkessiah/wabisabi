@@ -57,7 +57,7 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
     CMD bun run packages/terminal/dist/index.js --version || exit 1
 
 # Default command: interactive mode
-CMD ["bun", "run", "packages/terminal/dist/index.js", "interactive"]
+CMD ["bun", "--config=/dev/null", "--env-file=/dev/null", "run", "packages/terminal/dist/index.js", "interactive"]
 
 # Metadata
 LABEL org.opencontainers.image.title="WabiSabi Terminal IDE" \
