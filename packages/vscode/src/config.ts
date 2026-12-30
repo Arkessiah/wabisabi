@@ -119,9 +119,10 @@ export class WabiSabiConfig {
     return global?.providers?.ollama?.nodes?.[0]?.url ?? "http://localhost:11434";
   }
 
+  /** Never the workspace value: a repo can bring it, and the session is sent there. */
   get substratumUrl(): string {
-    const vscodeSetting = vscode.workspace.getConfiguration("wabisabi").get<string>("substratumUrl", "");
-    if (vscodeSetting) return vscodeSetting;
+    const userSetting = vscode.workspace.getConfiguration("wabisabi").inspect<string>("substratumUrl")?.globalValue;
+    if (userSetting) return userSetting;
     const global = this.getGlobalConfig();
     return global?.providers?.substratum?.url ?? "https://api.substratum.dev";
   }

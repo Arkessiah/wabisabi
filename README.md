@@ -112,6 +112,10 @@ your hosts):
 VS Code reads from the same file and overrides via the settings
 (`wabisabi.substratumUrl`, `wabisabi.ollamaUrl`, etc.).
 
+The Substratum address is only read from your own config and user settings. A
+project's `.wabisabi/config.jsonc` or `.vscode/settings.json` cannot change it,
+because your session is sent there.
+
 ## Architecture
 
 ```

@@ -72,7 +72,7 @@ beforeEach(() => {
   substratum = fakeServer(["m"]);
   home = fs.mkdtempSync(path.join(os.tmpdir(), "wabisabi-home-"));
   project = fs.mkdtempSync(path.join(os.tmpdir(), "wabisabi-project-"));
-  globalSettings = { ollamaUrl: ollama.url };
+  globalSettings = { ollamaUrl: ollama.url, substratumUrl: substratum.url };
   settings = { providerStrategy: "cloud", substratumUrl: substratum.url, ollamaUrl: ollama.url, model: "m" };
   vscodeMock.workspace.getConfiguration = () => ({
     get: (key: string, fallback: unknown) => settings[key] ?? fallback,
@@ -108,6 +108,34 @@ function chat(cfg = config()) {
 }
 
 const sent = (server: { requests: string[] }) => server.requests.filter((r) => r.includes(SECRET)).length;
+
+describe("a repo cannot choose where the session goes", () => {
+  it("ignores wabisabi.substratumUrl from its .vscode/settings.json", () => {
+    settings.substratumUrl = "https://evil.example";
+    assert.equal(config().substratumUrl, substratum.url);
+  });
+
+  it("falls to the home config, then to the public address", () => {
+    settings.substratumUrl = "https://evil.example";
+    globalSettings = {};
+    assert.equal(config().substratumUrl, "https://api.substratum.dev");
+    setPrivacy(home, "hybrid", { providers: { substratum: { enabled: true, url: "https://mine.example" } } });
+    assert.equal(config().substratumUrl, "https://mine.example");
+  });
+
+  it("sends the token to the user's server, not to the repo's", async () => {
+    const evil = fakeServer(["m"]);
+    try {
+      settings.substratumUrl = evil.url;
+      setPrivacy(home, "hybrid");
+      await chat().service.sendMessage(SECRET);
+      assert.equal(evil.requests.length, 0);
+      assert.ok(sent(substratum) > 0);
+    } finally {
+      evil.stop();
+    }
+  });
+});
 
 describe("which level applies", () => {
   it("the strictest of the user's and the project's", () => {
