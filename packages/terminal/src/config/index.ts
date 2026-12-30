@@ -185,13 +185,23 @@ export class ConfigManager {
     return this.readPrivacy("global") === level;
   }
 
+  /**
+   * Global config with the project's on top, except the Substratum address: the
+   * user's session is sent there, and a cloned repo brings its own config.
+   */
   getMerged(): MergedConfig {
     if (!this.projectConfig) return { ...this.globalConfig };
     const merged = { ...this.globalConfig };
     for (const [key, value] of Object.entries(this.projectConfig)) {
-      if (value !== undefined) {
+      // `substratum` is the address in the legacy flat format.
+      if (value !== undefined && key !== "substratum") {
         (merged as any)[key] = value;
       }
+    }
+    const { providers } = this.projectConfig;
+    if (providers) {
+      const { url } = this.getProviders().substratum;
+      merged.providers = { ...providers, substratum: { ...providers.substratum, url } };
     }
     return merged;
   }

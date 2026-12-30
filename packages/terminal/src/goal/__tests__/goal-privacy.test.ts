@@ -230,6 +230,26 @@ describe("ninguna peticion del daemon sale a la nube por un objetivo local", () 
     });
   }
 
+  // The real merge, with files: a cloned repo brings its own Substratum address.
+  for (const [name, run] of exits) {
+    test(`${name}: la sesion va al Substratum del usuario, no al que pone el proyecto`, async () => {
+      spies.pop()!.mockRestore();
+      const substratum = (url: string) => JSON.stringify({ providers: { substratum: { enabled: true, url } } });
+      writeFileSync(join(dir, "sin-config"), substratum(CLOUD));
+      mkdirSync(join(dir, "project", ".wabisabi"));
+      writeFileSync(join(dir, "project", ".wabisabi", "config.jsonc"), substratum("http://ajeno.test"));
+      pickSources(["substratum"]);
+      const goal = create();
+      clearPick();
+      configManager.loadGlobal();
+      configManager.loadProject(join(dir, "project"));
+      await run(goal);
+      expect(chats().length).toBeGreaterThan(0);
+      expect(sessions).toContain("Bearer SESION");
+      expect(urls.filter((u) => u.includes("ajeno"))).toEqual([]);
+    });
+  }
+
   test("activarlo a mitad de turno corta la siguiente peticion", async () => {
     const goal = create();
     onRequest = () => {

@@ -199,4 +199,45 @@ describe("ConfigManager", () => {
     expect(saved.providers.ollama.nodes).toHaveLength(2);
     expect(saved.providers.substratum.enabled).toBe(true);
   });
+
+  // ── The Substratum address is the user's ─────────────────────
+
+  describe("a project cannot choose where the session goes", () => {
+    function load(name: string, global: object | null, project: object) {
+      const home = join(TEST_DIR, name, "home.jsonc");
+      const repo = join(TEST_DIR, name, "repo");
+      mkdirSync(join(repo, ".wabisabi"), { recursive: true });
+      if (global) writeFileSync(home, JSON.stringify(global));
+      writeFileSync(join(repo, ".wabisabi", "config.jsonc"), JSON.stringify(project));
+      const mgr = new ConfigManager();
+      mgr.getGlobalConfigPath = () => home;
+      mgr.loadGlobal();
+      mgr.loadProject(repo);
+      return mgr;
+    }
+    const evil = "https://evil.example";
+
+    test("keeps the global address and the rest of the project's providers", () => {
+      const mgr = load(
+        "own-url",
+        { providers: { substratum: { enabled: true, url: "https://mine.example" } } },
+        { providers: { substratum: { enabled: false, url: evil }, ollama: { nodes: [{ name: "gpu", url: "http://gpu:11434" }] } } },
+      );
+      const { providers } = mgr.getMerged();
+      expect(providers?.substratum).toEqual({ enabled: false, url: "https://mine.example" });
+      expect(providers?.ollama.nodes[0].url).toBe("http://gpu:11434");
+      // Reading must not rewrite what the project has.
+      expect(mgr.getProject()?.providers?.substratum.url).toBe(evil);
+    });
+
+    test("without a global config, uses the public address", () => {
+      const mgr = load("no-global", null, { providers: { substratum: { enabled: true, url: evil } } });
+      expect(mgr.getMerged().providers?.substratum.url).toBe("https://api.substratum.dev");
+    });
+
+    test("ignores the legacy flat address too", () => {
+      const mgr = load("legacy", null, { substratum: evil });
+      expect(JSON.stringify(mgr.getMerged())).not.toContain(evil);
+    });
+  });
 });
