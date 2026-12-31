@@ -24,10 +24,11 @@ interface BatchFile {
 
 const ALL_TOOLS = ["read", "write", "edit", "bash", "grep", "glob", "list"];
 
+/** Runs every task, even after one fails, and returns how many failed. */
 export async function batchMode(
   filePath: string,
   opts: CLIOptions,
-): Promise<void> {
+): Promise<number> {
   console.log("Batch Mode");
   console.log(`File: ${filePath}\n`);
 
@@ -113,6 +114,7 @@ export async function batchMode(
   }
 
   console.log(`\nBatch complete: ${passed} passed, ${failed} failed`);
+  return failed;
 }
 
 async function runWithTools(
@@ -121,9 +123,14 @@ async function runWithTools(
   toolSpecs: ToolSpec[],
 ): Promise<{ content: string; toolCalls: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }> }> {
   const response = await client.chatWithTools(messages, toolSpecs);
-  const msg = response.choices[0]?.message;
+  const msg = response.choices?.[0]?.message;
+  // ApiClient does not throw: it reports a failure as an answer whose id is "error".
+  if (response.id === "error") {
+    throw new Error((msg?.content || "unknown model error").replace(/^Error: /, ""));
+  }
+  if (!msg) throw new Error("The model returned no message");
   return {
-    content: msg?.content || "",
-    toolCalls: msg?.tool_calls || [],
+    content: msg.content || "",
+    toolCalls: msg.tool_calls || [],
   };
 }

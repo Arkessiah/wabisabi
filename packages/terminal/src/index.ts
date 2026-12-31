@@ -185,7 +185,8 @@ program
   .action(async (file: string) => {
     const opts = resolveOptions(program.opts() as CLIOptions);
     console.log(`📦 Batch mode: ${file}`);
-    await import("./modes/batch.js").then((m) => m.batchMode(file, opts));
+    const failed = await import("./modes/batch.js").then((m) => m.batchMode(file, opts));
+    if (failed > 0) process.exitCode = 1;
   });
 
 // ═══════════════════════════════════════════════════════════════

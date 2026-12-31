@@ -49,7 +49,7 @@ afterEach(() => {
 async function runTasks(...tasks: Array<{ tools?: string[] }>) {
   const file = join(dir, "batch.json");
   writeFileSync(file, JSON.stringify({ version: "1", tasks: tasks.map((t, i) => ({ name: `t${i}`, prompt: "p", ...t })) }));
-  await batchMode(file, { model: "m", provider: "ollama" } as never);
+  return batchMode(file, { model: "m", provider: "ollama" } as never);
 }
 
 test("una tarea solo ejecuta las tools de su lista, y el modelo sabe por que", async () => {
@@ -77,4 +77,31 @@ test("git, si la tarea lo pide, no queda limitado a consultas", async () => {
 test("sin lista, las de siempre", async () => {
   await runTasks({});
   expect(executed).toEqual(["read", "write", "bash"]);
+});
+
+/** Answers each task in turn with one of these, instead of asking for tools. */
+function reply(...responses: unknown[]) {
+  spies.push(spyOn(console, "error").mockImplementation(() => {}));
+  spyOn(ApiClient.prototype, "chatWithTools").mockImplementation((async () => responses.shift()) as never);
+}
+const good = { id: "1", choices: [{ message: { content: "hecho" } }] };
+const down = { id: "error", choices: [{ message: { content: "Error: Ollama no responde" } }] };
+
+test("si el modelo falla, la tarea cuenta como fallida y las demas siguen", async () => {
+  reply(down, good);
+  expect(await runTasks({}, {})).toBe(1);
+  expect(console.error).toHaveBeenCalledWith("  FAILED: Ollama no responde\n");
+  const log = (console.log as unknown as { mock: { calls: string[][] } }).mock.calls.flat().join("\n");
+  expect(log).toContain("[2/2] t1");
+  expect(log).toContain("1 passed, 1 failed");
+});
+
+test("una respuesta sin mensaje es un fallo, no un exito vacio", async () => {
+  reply({ id: "1", choices: [] });
+  expect(await runTasks({})).toBe(1);
+});
+
+test("si todas acaban bien, no hay fallos", async () => {
+  reply(good);
+  expect(await runTasks({})).toBe(0);
 });
