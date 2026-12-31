@@ -78,6 +78,13 @@ export interface LLMClientOptions {
 
 // ── LLMClient ────────────────────────────────────────────────────
 
+/** The server answered, with an error status. */
+export class HttpStatusError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 export class LLMClient {
   private baseUrl: string;
   private model: string;
@@ -157,7 +164,7 @@ export class LLMClient {
     const res = await this.authedFetch(`${this.baseUrl}/v1/models`, {
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) throw new Error(`${this.baseUrl}/v1/models answered HTTP ${res.status}`);
+    if (!res.ok) throw new HttpStatusError(`${this.baseUrl}/v1/models answered HTTP ${res.status}`, res.status);
     const data = (await res.json()) as { data?: Array<{ id?: unknown }> };
     return (data.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === "string");
   }

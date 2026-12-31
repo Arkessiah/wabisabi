@@ -34,6 +34,16 @@ function refreshable(auth: StoredAuth | null): auth is StoredAuth & { refreshTok
 }
 
 let inFlight: Promise<string | undefined> | null = null;
+let failure: number | undefined;
+
+/**
+ * HTTP status of the last refresh when it failed (0: no answer), undefined when it
+ * worked. Tells a server that cannot renew a session from a session that is over:
+ * the request made with the old token gets a 401 in both cases.
+ */
+export function lastRefreshFailure(): number | undefined {
+  return failure;
+}
 
 /**
  * The bearer token to send, refreshed first when it is about to expire or
@@ -69,14 +79,19 @@ async function refresh(
       body: JSON.stringify({ refreshToken: auth.refreshToken }),
     });
   } catch {
+    failure = 0;
     // Offline: keep the current token; the request will say why it failed.
     return auth.accessToken;
   }
 
+  failure = res.ok ? undefined : res.status;
   const latest = deps.read();
   if (!res.ok) {
     // The CLI may have rotated it meanwhile: its newer token is good.
-    if (latest && latest.accessToken !== auth.accessToken) return latest.accessToken;
+    if (latest && latest.accessToken !== auth.accessToken) {
+      failure = undefined;
+      return latest.accessToken;
+    }
     return auth.accessToken;
   }
 

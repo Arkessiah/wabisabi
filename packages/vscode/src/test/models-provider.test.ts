@@ -45,11 +45,11 @@ describe("ModelsProvider", () => {
     assert.equal(loads(), 1);
   });
 
-  it("offers nothing when the chat is not on Substratum", async () => {
+  it("is hidden when Substratum is not wanted", async () => {
     const lists: ModelList[] = [
       { models: ["local:7b"], type: "ollama" },
-      { models: [], error: "Neither provider is available" },
-      { models: [], type: "substratum", error: "HTTP 503" },
+      { models: [], type: "ollama", error: "HTTP 503" },
+      { models: [], error: 'privacy is "local"' },
     ];
     for (const list of lists) {
       const { provider, connected } = view(fakeConfig("m"), list);
@@ -69,6 +69,30 @@ describe("ModelsProvider", () => {
     await provider.refresh();
     assert.equal(provider.getChildren().length, 2);
     assert.deepEqual(connected, [true, false, true]);
+  });
+
+  it("says why Substratum does not answer, and offers signing in only where it helps", async () => {
+    const cases = [
+      ["signed-out", /Not signed in/, true],
+      ["rejected", /expired or not valid/, true],
+      ["server-error", /failing/, false],
+      ["unreachable", /not reachable/, false],
+    ] as const;
+    for (const [kind, label, signIn] of cases) {
+      // Also when Ollama answers in its place: its models are not Substratum's.
+      const { provider, connected } = view(fakeConfig("m"), {
+        models: ["local:7b"], type: "ollama", problem: { kind, detail: "the detail" },
+      });
+      await provider.refresh();
+      const [reason, ...actions] = provider.getChildren();
+      assert.match(String(reason.label), label);
+      assert.equal(reason.tooltip, "the detail");
+      assert.deepEqual(
+        actions.map((a) => a.command?.command),
+        signIn ? ["wabisabi.refreshModels", "wabisabi.onboarding"] : ["wabisabi.refreshModels"],
+      );
+      assert.deepEqual(connected, [true]);
+    }
   });
 
   it("says so when Substratum answers with no models", async () => {

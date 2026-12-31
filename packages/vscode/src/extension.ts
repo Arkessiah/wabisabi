@@ -41,11 +41,10 @@ export async function activate(context: vscode.ExtensionContext) {
   );
 
   // Models tree
-  const modelsProvider = new ModelsProvider(config, (connected) => {
-    void vscode.commands.executeCommand("setContext", "wabisabi.substratumConnected", connected);
+  const modelsProvider = new ModelsProvider(config, (visible) => {
+    void vscode.commands.executeCommand("setContext", "wabisabi.modelsVisible", visible);
   });
-  // The view is hidden while disconnected, so nothing else would notice
-  // Substratum coming back (or going away).
+  // Nothing else would notice Substratum coming back (or going away).
   const recheck = setInterval(() => {
     if (vscode.window.state.focused) void modelsProvider.refresh();
   }, MODELS_RECHECK_MS);
@@ -170,7 +169,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
     vscode.commands.registerCommand("wabisabi.switchModel", async () => {
       // Offer what the provider actually serves; type a name only when it cannot say.
-      const { models, type } = await listProviderModels(config);
+      const { models, type, problem } = await listProviderModels(config);
       const current = currentModel(config, type);
       const model = models.length
         ? (await vscode.window.showQuickPick(
@@ -178,7 +177,7 @@ export async function activate(context: vscode.ExtensionContext) {
             { placeHolder: "Select model" },
           ))?.label
         : await vscode.window.showInputBox({
-            prompt: "Enter model name (the provider did not list its models)",
+            prompt: `Enter model name (${problem?.detail ?? "the provider did not list its models"})`,
             value: current,
           });
       if (model) {

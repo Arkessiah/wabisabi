@@ -57,6 +57,35 @@ describe("ProviderManager.checkSubstratum", () => {
     // Once, and once more after asking for a refreshed token.
     assert.deepEqual(hits, [`/me Bearer ${token}`, `/me Bearer ${token}`]);
   });
+
+  describe("the problem it reports", () => {
+    const token = jwt(Math.floor(Date.now() / 1000) + 3600);
+    const problem = async (auth: object, renewal?: number, substratumUrl = url) => {
+      const config = {
+        strategy: "cloud", isLocalOnly: () => false, substratumEnabled: true, substratumUrl, ollamaUrl: "http://localhost:1",
+      };
+      const m = new ProviderManager(config as any, async () => token, () => renewal) as any;
+      m.readAuthToken = () => auth; // never the real session
+      return m.resolve().then(() => assert.fail("resolved"), (e: any) => e.problem);
+    };
+
+    it("is a rejected session when the server refuses to renew it", async () => {
+      assert.equal((await problem({ bearerToken: token }, 401)).kind, "rejected");
+      assert.equal((await problem({ bearerToken: token })).kind, "rejected");
+    });
+
+    it("is the server's when it fails to renew the session", async () => {
+      const p = await problem({ bearerToken: token }, 500);
+      assert.equal(p.kind, "server-error");
+      assert.match(p.detail, /\/auth\/refresh answered HTTP 500/);
+      assert.equal((await problem({ bearerToken: token }, 0)).kind, "unreachable");
+    });
+
+    it("tells no login from no server", async () => {
+      assert.equal((await problem({})).kind, "signed-out");
+      assert.equal((await problem({ bearerToken: token }, undefined, "http://localhost:1")).kind, "unreachable");
+    });
+  });
 });
 
 describe("ChatService model choice", () => {

@@ -8,12 +8,32 @@
 
 import type { WabiSabiConfig } from "./config";
 import { readStoredAuth, jwtExp } from "./auth-store";
-import { getFreshToken } from "./token-refresh";
+import { getFreshToken, lastRefreshFailure } from "./token-refresh";
 import { LOCAL_STRATEGY, PrivacyBlockedError, runsInOllamaCloud, type PrivacyGuard } from "./privacy";
 
 // ── Types ────────────────────────────────────────────────────────
 
 export type ProviderType = "ollama" | "substratum";
+
+/** Why Substratum cannot be used, when the strategy asks for it first. */
+export interface SubstratumProblem {
+  /** "rejected": it answers, but not to this session or key. */
+  kind: "signed-out" | "rejected" | "server-error" | "unreachable";
+  detail: string;
+}
+
+/** Neither provider answers. */
+export class NoProviderError extends Error {
+  constructor(message: string, readonly problem: SubstratumProblem) {
+    super(message);
+  }
+}
+
+/** @param status HTTP status, 0 when there was no answer. */
+export function problemFromStatus(status: number, detail: string): SubstratumProblem {
+  if (status === 0) return { kind: "unreachable", detail };
+  return { kind: status === 401 || status === 403 ? "rejected" : "server-error", detail };
+}
 
 export interface ResolvedProvider {
   type: ProviderType;
@@ -26,6 +46,8 @@ export interface ResolvedProvider {
   guard: PrivacyGuard;
   /** Why Substratum was not used although the strategy allows it. */
   skipped?: string;
+  /** The same, for the Models view. Not set when privacy is the reason. */
+  problem?: SubstratumProblem;
   /** Under "local": the Ollama this workspace names, not used because it is on another machine. */
   ignoredOllamaUrl?: string;
 }
@@ -37,6 +59,7 @@ export class ProviderManager {
   constructor(
     private config: WabiSabiConfig,
     private freshToken: (url: string, force?: boolean) => Promise<string | undefined> = getFreshToken,
+    private refreshFailure: () => number | undefined = lastRefreshFailure,
   ) {}
 
   /**
@@ -51,23 +74,28 @@ export class ProviderManager {
     // Cloud-first strategies
     if (strategy === "cloud" || strategy === "hybrid-cloud-first") {
       let skipped = "no login in ~/.wabisabi/auth.json and providers.substratum.enabled is not true in ~/.wabisabi/config.jsonc";
+      let problem: SubstratumProblem = { kind: "signed-out", detail: skipped };
       if (this.config.substratumEnabled || auth.bearerToken) {
         const probe = await this.probeSubstratum(auth);
         if (probe.ok) {
           return this.substratum(auth);
         }
         skipped = `${this.config.substratumUrl} did not accept us (${probe.detail})`;
+        const noCredentials = !auth.bearerToken && !auth.apiKey;
+        problem = problemFromStatus(probe.status, skipped);
+        if (problem.kind === "rejected" && noCredentials) problem.kind = "signed-out";
       }
       // Fallback to Ollama
       const ollamaOk = await this.checkOllama(this.config.ollamaUrl);
       if (ollamaOk) {
-        return this.ollama(this.config.ollamaUrl, skipped);
+        return { ...this.ollama(this.config.ollamaUrl, skipped), problem };
       }
       // Neither answers. Going on to Substratum would only fail later with a
       // bare "Cannot reach"; say what is down and what to start instead.
-      throw new Error(
+      throw new NoProviderError(
         `Neither provider is available. Substratum: ${skipped}. Ollama is not running at ${this.config.ollamaUrl}: ` +
           `start your local model (ollama serve) and send the message again.`,
+        problem,
       );
     }
 
@@ -197,10 +225,10 @@ export class ProviderManager {
     return (await this.probeSubstratum(auth)).ok;
   }
 
-  /** checkSubstratum, plus what failed, for the user to see. */
+  /** checkSubstratum, plus what failed, for the user to see. `status` 0: no answer. */
   private async probeSubstratum(
     auth: { apiKey?: string; bearerToken?: string },
-  ): Promise<{ ok: boolean; detail: string }> {
+  ): Promise<{ ok: boolean; status: number; detail: string }> {
     const url = this.config.substratumUrl.replace(/\/$/, "");
     const get = async (path: string, headers: Record<string, string>) => {
       try {
@@ -217,7 +245,14 @@ export class ProviderManager {
         token = await this.freshToken(url, true);
         status = await get("/me", { Authorization: `Bearer ${token}` });
       }
-      return { ok: status === 200, detail: status ? `/me answered HTTP ${status}` : "/me unreachable" };
+      const renewal = this.refreshFailure();
+      if (status === 401 && renewal !== undefined && renewal !== 401) {
+        // The session is not over: the server could not renew it. Signing in
+        // again is not the cure, so report that failure and not the 401.
+        const answer = renewal ? `answered HTTP ${renewal}` : "did not answer";
+        return { ok: false, status: renewal, detail: `the session expired and /auth/refresh ${answer}` };
+      }
+      return { ok: status === 200, status, detail: status ? `/me answered HTTP ${status}` : "/me unreachable" };
     }
     const headers: Record<string, string> = auth.bearerToken
       ? { Authorization: `Bearer ${auth.bearerToken}` }
@@ -225,7 +260,7 @@ export class ProviderManager {
         ? { "X-API-Key": auth.apiKey }
         : {};
     const status = await get("/v1/models", headers);
-    return { ok: status === 200, detail: status ? `/v1/models answered HTTP ${status}` : "unreachable" };
+    return { ok: status === 200, status, detail: status ? `/v1/models answered HTTP ${status}` : "unreachable" };
   }
 
   private readAuthToken(): { apiKey?: string; bearerToken?: string } {

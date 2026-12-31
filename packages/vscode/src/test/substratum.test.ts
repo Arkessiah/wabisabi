@@ -9,7 +9,7 @@ import * as assert from "node:assert/strict";
 import * as http from "http";
 import { pickModel } from "../models";
 import { needsRefresh, jwtExp, type StoredAuth } from "../auth-store";
-import { getFreshToken, type RefreshDeps } from "../token-refresh";
+import { getFreshToken, lastRefreshFailure, type RefreshDeps } from "../token-refresh";
 import { LLMClient } from "../llm-client";
 
 /** An unsigned JWT with the given exp: only its claims are read here. */
@@ -131,6 +131,19 @@ describe("getFreshToken", () => {
       throw new TypeError("fetch failed");
     });
     assert.equal(await getFreshToken("http://gw", false, deps), old);
+  });
+
+  it("remembers why the last refresh failed, until one works", async () => {
+    const login = { provider: "substratum", accessToken: jwt(nowS + 60), refreshToken: "r1" };
+    const refreshWith = (respond: () => Response) => getFreshToken("http://gw", true, fakeDeps(login, respond).deps);
+    await refreshWith(() => json(500, {}));
+    assert.equal(lastRefreshFailure(), 500);
+    await refreshWith(() => {
+      throw new TypeError("fetch failed");
+    });
+    assert.equal(lastRefreshFailure(), 0);
+    await refreshWith(() => json(200, { accessToken: jwt(nowS + 86400), refreshToken: "r2" }));
+    assert.equal(lastRefreshFailure(), undefined);
   });
 
   it("leaves GitHub logins to the CLI", async () => {
