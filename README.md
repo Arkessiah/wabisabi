@@ -9,7 +9,9 @@ Code extension — sign in once, work in either surface.
   your tools — file edits, bash, grep, web search.
 - **Substratum bridge** authenticates against your gateway via JWT, refreshes
   silently, and routes model calls through your cluster.
-- **Ollama / cluster fallback** when the cloud is offline.
+- **Ollama, a cluster of Ollama nodes, or the cloud**: you choose the order
+  (Ctrl+P). In the CLI, if a source in that order is down you get an error
+  instead of a silent switch to the next one.
 - **Shared session** between the CLI and the VS Code extension — both read
   the same `~/.wabisabi/auth.json` (encrypted with the OS Keychain when
   available).

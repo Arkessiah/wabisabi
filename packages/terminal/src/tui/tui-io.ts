@@ -17,6 +17,7 @@ import type { ActiveTask, PinnedItem } from "../ram/schema.js";
 import { TuiEngine } from "./index.js";
 import { agentSwitcher, AGENTS } from "../services/agent-switcher.js";
 import { configManager } from "../config/index.js";
+import { describeStrategy, STRATEGIES } from "../services/provider-strategy.js";
 import { showSplash } from "./banner.js";
 import chalk from "chalk";
 
@@ -87,8 +88,6 @@ export class TuiTerminalIO implements TerminalIO {
       if (result && !(await this.choices?.choose(result))) {
         if (result.section === "agents") {
           agentSwitcher.set(result.itemId as any);
-        } else if (result.section === "strategies") {
-          configManager.update("providerStrategy", result.itemId, "global");
         } else if (result.section === "settings") {
           // Temporarily leave raw mode so the wizard can use readline
           this.engine.stop();
@@ -209,21 +208,11 @@ export class TuiTerminalIO implements TerminalIO {
     items.push(...(opts.choices ?? []));
 
     // Provider strategy section
-    const strategies = [
-      { id: "local", label: "Ollama Local", desc: "Single instance, private" },
-      { id: "cluster", label: "Ollama Cluster", desc: "Multiple machines" },
-      { id: "cloud", label: "Substratum Cloud", desc: "Powerful models, costs tokens" },
-      { id: "cluster-cloud", label: "Cluster + Cloud", desc: "Cluster with cloud fallback" },
-      { id: "hybrid-local-first", label: "Local + Cloud", desc: "Local preferred, cloud for complex" },
-      { id: "hybrid-cloud-first", label: "Cloud + Local", desc: "Cloud preferred, local fallback" },
-      { id: "hybrid-full", label: "Full Hybrid", desc: "Local + Cluster + Cloud" },
-    ];
-
-    for (const s of strategies) {
+    for (const s of STRATEGIES) {
       items.push({
         id: s.id,
         label: s.label,
-        description: s.desc,
+        description: describeStrategy(s),
         active: s.id === opts.providerStrategy,
         section: "strategies",
       });

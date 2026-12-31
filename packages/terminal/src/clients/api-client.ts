@@ -14,6 +14,7 @@ import { assertServiceEnabled, listServices, serviceFetch, serviceModels, servic
 import { tr } from "../services/language.js";
 import { configSources, currentRoute, ModelRouteError, sourceName, type ModelRoute, type Source } from "../services/model-route.js";
 import { assertRunsLocally, isLocalOnly, PrivacyBlockedError } from "../services/privacy-gate.js";
+import { currentStrategy, strategySources } from "../services/provider-strategy.js";
 import { SUBAGENT_ROLE_HEADER, type SubagentRole } from "@wabisabi/core";
 
 // ── Types ──────────────────────────────────────────────────────
@@ -261,6 +262,8 @@ export class ApiClient {
   private activeNodeName: string | null = null;
   private providerChecked = false;
   private providerAvailable = false;
+  /** Why no source can be used, when it is known. */
+  unavailableReason: string | undefined;
   private forcedProvider: ProviderType | null = null;
   private privacy: string | undefined;
   /** Privacy when the provider was detected: changing it mid-session means detecting again. */
@@ -310,21 +313,22 @@ export class ApiClient {
   }
 
   /**
-   * Get the active provider URL for chat completions.
-   * Auto-detects available providers on first call.
+   * Get the active provider URL for chat completions: the source picked, or the one
+   * the strategy gives. Only "local" and `--provider` go through detection.
    */
   private async getProviderUrl(): Promise<string> {
     const local = isLocalOnly(this.privacy);
-    const routed = !local && isRouted(currentRoute());
-    if (routed) this.providerChecked = false; // Detect again if the choice is ever dropped.
+    const detects = local || (this.forcedProvider && !isRouted(currentRoute()));
+    if (!detects) this.providerChecked = false; // Detect again if the choice is ever dropped.
     else if (!this.providerChecked || local !== this.detectedAsLocal) {
       await this.detectProvider();
     }
     if (local) return this.localChatUrl();
 
-    const picked = await this.pickedSource();
-    if (picked) return this.sourceChatUrl(picked);
+    const source = await this.pickedSource();
+    if (source) return this.sourceChatUrl(source);
 
+    // From here on, only `--provider`.
     if (this.activeProvider === "ollama") {
       const node = this.ollamaCluster.getActiveNode();
       if (node) {
@@ -340,15 +344,15 @@ export class ApiClient {
   }
 
   /**
-   * The source the user picked for this client's model, or null when nothing was
-   * picked. Throws when the choice cannot be followed: guessing would send the code
-   * somewhere the user did not choose.
+   * The source for this client's model: the one picked, or the first of the strategy
+   * that has it. Null when `--provider` decides. Throws when it cannot be told:
+   * guessing would send the code somewhere the user did not choose.
    */
   async pickedSource(): Promise<Source | null> {
     const route = currentRoute();
     if (!isRouted(route)) {
       assertServiceEnabled(this.model, []);
-      return null;
+      return this.forcedProvider ? null : this.strategySource();
     }
     // A subagent's model may not be the one picked: it is looked up like a typed name.
     const sources = route.sources ?? configSources();
@@ -362,8 +366,58 @@ export class ApiClient {
     }
     if (route.source && route.model === this.model) return route.source;
     assertServiceEnabled(this.model, sources);
-    if (sources.length === 1) return sources[0];
+    return this.lookUp(sources);
+  }
 
+  /** Nothing was picked. The strategy is read on every request: Ctrl+P may have changed it. */
+  private async strategySource(): Promise<Source> {
+    const { label } = currentStrategy();
+    // This client's own setting: the shared config may already be another project's.
+    const sources = strategySources(this.substratumEnabled);
+    if (sources.length === 0) {
+      throw new ModelRouteError(tr(
+        `La estrategia "${label}" solo usa Substratum, y está desactivado. Actívalo con "wabisabi config --wizard" o cambia la estrategia en Ctrl+P.`,
+        `The "${label}" strategy only uses Substratum, and it is off. Turn it on with "wabisabi config --wizard" or change the strategy in Ctrl+P.`,
+      ));
+    }
+    if (this.model === SUBSTRATUM_AUTO_MODEL) {
+      if (sources.includes("substratum")) return "substratum";
+      const why = this.substratumEnabled
+        ? tr(`la estrategia "${label}" no lo usa`, `the "${label}" strategy does not use it`)
+        : tr("está desactivado", "it is off");
+      throw new ModelRouteError(tr(
+        `El modelo "auto" lo elige Substratum, y ${why}. Elige otro con /model o cambia la estrategia en Ctrl+P.`,
+        `Model "auto" is chosen by Substratum, and ${why}. Pick another with /model or change the strategy in Ctrl+P.`,
+      ));
+    }
+    try {
+      return await this.lookUp(sources);
+    } catch (error) {
+      if (!(error instanceof ModelRouteError)) throw error;
+      throw new ModelRouteError(error.message + this.strategyHint());
+    }
+  }
+
+  /** Ends an error with what decided the source, when it was the strategy and not a choice. */
+  private strategyHint(): string {
+    if (this.forcedProvider || isRouted(currentRoute())) return "";
+    const { label } = currentStrategy();
+    return ` ${tr(
+      `Lo decide la estrategia "${label}", que se cambia en Ctrl+P.`,
+      `The "${label}" strategy decides it; change it in Ctrl+P.`,
+    )}`;
+  }
+
+  /** The source went down after it was chosen: name it and the strategy, not only "unable to connect". */
+  private failUnreachable(error: unknown): never {
+    const hint = this.strategyHint();
+    if (!hint || reachedProvider(error)) throw error;
+    const name = sourceName(this.activeProvider === "ollama" ? "ollama" : "substratum");
+    throw new ModelRouteError(tr(`${name} no responde.`, `${name} is not responding.`) + hint);
+  }
+
+  private async lookUp(sources: Source[]): Promise<Source> {
+    if (sources.length === 1) return sources[0];
     const key = `${sources.join()}|${this.model}`;
     if (this.lookedUp?.key !== key) this.lookedUp = { key, source: await this.findModel(this.model, sources) };
     return this.lookedUp.source;
@@ -407,7 +461,8 @@ export class ApiClient {
     if (!node) throw new ModelRouteError(tr(
         "Ollama no responde. Arráncalo, o elige otro modelo con /model.",
         "Ollama is not responding. Start it, or pick another model with /model.",
-      ));
+      ) + this.strategyHint());
+    this.ollamaCluster.startHealthChecks(); // To notice a better node coming back.
     this.activeNodeName = node.name;
     return `${node.url}/v1/chat/completions`;
   }
@@ -467,8 +522,8 @@ export class ApiClient {
   }
 
   /**
-   * Detect which provider is available.
-   * Priority: forced > Substratum (if enabled) > Ollama cluster
+   * Detect which provider is available: the one of `--provider`, only Ollama under
+   * "local", or the source of the model.
    */
   async detectProvider(): Promise<ProviderType> {
     this.providerChecked = true;
@@ -493,17 +548,7 @@ export class ApiClient {
       return "substratum";
     }
 
-    // Auto-detect: Substratum first (if enabled), then Ollama cluster
-    if (this.substratumEnabled && mayUseSubstratum) {
-      const ok = await this.checkSubstratum();
-      if (ok) {
-        // Also start Ollama health checks in background for failover
-        this.ollamaCluster.checkAllNodes().then(() => {
-          this.ollamaCluster.startHealthChecks();
-        }).catch(() => {});
-        return "substratum";
-      }
-    }
+    if (!this.forcedProvider && mayUseSubstratum) return this.detectSource();
 
     // Try Ollama cluster
     await this.ollamaCluster.checkAllNodes();
@@ -517,6 +562,22 @@ export class ApiClient {
     // No provider available
     this.providerAvailable = false;
     return "substratum";
+  }
+
+  /** Says where the model will run, without failing: each request tells what is wrong. */
+  private async detectSource(): Promise<ProviderType> {
+    this.providerAvailable = false;
+    this.unavailableReason = undefined;
+    try {
+      const source = await this.pickedSource();
+      if (source === "substratum") await this.checkSubstratum();
+      else if (source) await this.sourceChatUrl(source);
+    } catch (error) {
+      if (!(error instanceof ModelRouteError)) throw error;
+      this.providerAvailable = false; // `sourceChatUrl` sets it before looking for a node.
+      this.unavailableReason = error.message;
+    }
+    return this.activeProvider;
   }
 
   private async checkSubstratum(): Promise<boolean> {
@@ -799,7 +860,8 @@ export class ApiClient {
         if (this.subagentRole && url === `${this.substratumUrl}/v1/chat/completions`) {
           headers[SUBAGENT_ROLE_HEADER] = this.subagentRole;
         }
-        response = await this.fetchRetry(url, { method: "POST", headers, body: JSON.stringify(body) });
+        response = await this.fetchRetry(url, { method: "POST", headers, body: JSON.stringify(body) })
+          .catch((error) => this.failUnreachable(error));
       }
 
       if (!response.ok) {
@@ -870,7 +932,7 @@ export class ApiClient {
     const retries = 1; // Only 1 retry for streaming
     const response = url === API_SERVICE
       ? await this.postToService(body, retries)
-      : await this.fetchRetry(url, { method: "POST", headers: await this.chatHeaders(url), body: JSON.stringify(body) }, retries);
+      : await this.fetchRetry(url, { method: "POST", headers: await this.chatHeaders(url), body: JSON.stringify(body) }, retries).catch((error) => this.failUnreachable(error));
 
     if (!response.ok) {
       const text = await response.text().catch(() => "");

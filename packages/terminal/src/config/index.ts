@@ -186,15 +186,16 @@ export class ConfigManager {
   }
 
   /**
-   * Global config with the project's on top, except the Substratum address: the
-   * user's session is sent there, and a cloned repo brings its own config.
+   * Global config with the project's on top, except where the code goes: the
+   * Substratum address, where the user's session is sent, and the strategy. A cloned
+   * repo brings its own config, and it would silently undo what was picked in Ctrl+P.
    */
   getMerged(): MergedConfig {
     if (!this.projectConfig) return { ...this.globalConfig };
     const merged = { ...this.globalConfig };
     for (const [key, value] of Object.entries(this.projectConfig)) {
       // `substratum` is the address in the legacy flat format.
-      if (value !== undefined && key !== "substratum") {
+      if (value !== undefined && key !== "substratum" && key !== "providerStrategy") {
         (merged as any)[key] = value;
       }
     }

@@ -55,8 +55,11 @@ beforeEach(() => {
   urls = [];
   ollamaUp = true;
   savedPrivacy = configManager.getGlobal().privacy;
+  const merged = configManager.getMerged.bind(configManager);
   spies = [
     spyOn(configManager, "getGlobalConfigPath").mockReturnValue(configPath()),
+    // Only Substratum, so that "local" is the only thing that can stop it.
+    spyOn(configManager, "getMerged").mockImplementation(() => ({ ...merged(), providerStrategy: "cloud" })),
     spyOn(authManager, "getAuthHeaders").mockImplementation(async () => {
       urls.push(`${CLOUD}/refresh`);
       return { Authorization: "Bearer a.b.c" };

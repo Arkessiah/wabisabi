@@ -262,6 +262,7 @@ describe("audit sobre el ultimo turno real", () => {
         spyOn(configManager, "getGlobalConfigPath").mockReturnValue(join(dir, "sin-config")),
         spyOn(configManager, "getMerged").mockReturnValue({
           ...merged,
+          providerStrategy: "cloud",
           providers: {
             substratum: { enabled: true, url: "http://substratum.test" },
             ollama: { mode: "local", nodes: [{ name: "n", url: "http://ollama.test", priority: 1 }] },

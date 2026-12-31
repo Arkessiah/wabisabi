@@ -13,7 +13,7 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-/** Every probe fails; only the chat request gets `chat`. */
+/** Every probe fails; only the chat request gets `chat`. `--provider` is what still probes. */
 async function failWith(chat: () => Response): Promise<string> {
   // @ts-expect-error -- deliberate test double
   globalThis.fetch = async (url: string | URL) => {
@@ -23,11 +23,11 @@ async function failWith(chat: () => Response): Promise<string> {
   const config = GlobalConfigSchema.parse({
     model: "m",
     providers: {
-      substratum: { enabled: false, url: "http://localhost:1" },
+      substratum: { enabled: true, url: "http://localhost:1" },
       ollama: { mode: "local", nodes: [{ name: "local", url: "http://localhost:1", priority: 1 }] },
     },
   });
-  const res = await new ApiClient(config).chatWithTools([{ role: "user", content: "hola" }], []);
+  const res = await new ApiClient({ ...config, provider: "substratum" }).chatWithTools([{ role: "user", content: "hola" }], []);
   expect(res.choices[0]?.finish_reason).toBe("error");
   return res.choices[0]?.message?.content ?? "";
 }

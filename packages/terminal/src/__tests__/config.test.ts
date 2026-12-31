@@ -230,6 +230,13 @@ describe("ConfigManager", () => {
       expect(mgr.getProject()?.providers?.substratum.url).toBe(evil);
     });
 
+    test("the strategy is the user's too, or the default", () => {
+      const project = { providerStrategy: "cloud", model: "from-project" };
+      expect(load("own-strategy", { providerStrategy: "local" }, project).getMerged())
+        .toMatchObject({ providerStrategy: "local", model: "from-project" });
+      expect(load("no-strategy", null, project).getMerged().providerStrategy).toBe("hybrid-local-first");
+    });
+
     test("without a global config, uses the public address", () => {
       const mgr = load("no-global", null, { providers: { substratum: { enabled: true, url: evil } } });
       expect(mgr.getMerged().providers?.substratum.url).toBe("https://api.substratum.dev");

@@ -1,7 +1,8 @@
 /**
  * What the user picked: which sources models may come from, and the model.
  *
- * Nothing picked means nothing here applies and the config decides, as always.
+ * Nothing picked means nothing here applies and the config decides, with the order
+ * of its strategy (`provider-strategy.ts`).
  * Once something is picked it is an order, not a preference: the model's source
  * answers or the request fails. It never moves to another source by itself.
  */
@@ -10,6 +11,7 @@ import { AsyncLocalStorage } from "async_hooks";
 import { z } from "zod";
 import { configManager } from "../config/index.js";
 import { PrivacyLevel, privacyManager } from "./privacy-manager.js";
+import { strategySources } from "./provider-strategy.js";
 
 /** "api": the services the user pays with their own keys (`api-services.ts`). */
 export const SOURCES = ["ollama", "substratum", "api"] as const;
@@ -96,10 +98,10 @@ export function activeSources(): Source[] {
   return processChoice().route?.sources ?? configSources();
 }
 
-/** Same order as when nothing is picked: Substratum first. */
+/** The ones of the strategy, in its order. Empty if it only allows Substratum and that is off. */
 export function configSources(): Source[] {
   const providers = configManager.getMerged().providers ?? configManager.getProviders();
-  return providers.substratum.enabled ? ["substratum", "ollama"] : ["ollama"];
+  return strategySources(providers.substratum.enabled);
 }
 
 export function pickSources(sources: Source[]): void {

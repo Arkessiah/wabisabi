@@ -681,14 +681,14 @@ export async function runOnboarding(): Promise<void> {
       {
         value: "hybrid-local-first",
         label: t(locale,
-          "Local + Nube: Ollama para lo simple, Substratum para lo complejo (recomendado)",
-          "Local + Cloud: Ollama for simple, Substratum for complex (recommended)"),
+          "Local + Nube: busca el modelo en Ollama y luego en Substratum. Necesita Ollama en marcha (recomendado)",
+          "Local + Cloud: looks for the model in Ollama, then Substratum. Needs Ollama running (recommended)"),
       },
       {
         value: "hybrid-full",
         label: t(locale,
-          "Hibrido completo: Cluster + Local + Nube (minimiza tokens de pago)",
-          "Full hybrid: Cluster + Local + Cloud (minimize paid tokens)"),
+          "Hibrido completo: busca en el cluster y el local, y luego en Substratum",
+          "Full hybrid: looks in the cluster and local, then Substratum"),
       },
       {
         value: "cloud",
@@ -711,14 +711,14 @@ export async function runOnboarding(): Promise<void> {
       {
         value: "cluster-cloud",
         label: t(locale,
-          "Cluster + Nube: Cluster como principal, nube como respaldo",
-          "Cluster + Cloud: Cluster primary, cloud fallback"),
+          "Cluster + Nube: busca en el cluster y luego en Substratum",
+          "Cluster + Cloud: looks in the cluster, then Substratum"),
       },
       {
         value: "hybrid-cloud-first",
         label: t(locale,
-          "Nube + Local: Substratum primero, Ollama como respaldo",
-          "Cloud + Local: Substratum first, Ollama fallback"),
+          "Nube + Local: busca en Substratum y luego en Ollama",
+          "Cloud + Local: looks in Substratum, then Ollama"),
       },
     ],
   );

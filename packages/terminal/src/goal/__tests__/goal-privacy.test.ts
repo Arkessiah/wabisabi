@@ -168,6 +168,7 @@ describe("ninguna peticion del daemon sale a la nube por un objetivo local", () 
       spyOn(configManager, "getMerged").mockReturnValue({
         ...merged,
         privacy: "hybrid",
+        providerStrategy: "hybrid-cloud-first",
         providers: {
           substratum: { enabled: true, url: CLOUD },
           ollama: { mode: "local", nodes: [{ name: "n", url: OLLAMA, priority: 1 }] },
@@ -452,6 +453,7 @@ describe("de un proceso a otro", () => {
     writeFileSync(join(dir, ".wabisabi", "config.jsonc"), JSON.stringify({
       model: "m",
       privacy: "hybrid",
+      providerStrategy: "hybrid-cloud-first",
       providers: {
         substratum: { enabled: true, url: `http://localhost:${cloud.port}` },
         ollama: { mode: "local", nodes: [{ name: "n", url: `http://localhost:${ollama.port}`, priority: 1 }] },

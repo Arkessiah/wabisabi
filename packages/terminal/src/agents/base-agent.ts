@@ -83,6 +83,7 @@ import {
   SOURCES,
 } from "../services/model-route.js";
 import { assertServiceEnabled } from "../services/api-services.js";
+import { currentStrategy, describeStrategy, isStrategyId } from "../services/provider-strategy.js";
 import { tr } from "../services/language.js";
 import { hasServices, modelItems, modelsItem, modelsText, sourceItems, sourcesText, summary } from "../tui/route-items.js";
 import type { PaletteChoices } from "../tui/types.js";
@@ -1200,12 +1201,31 @@ export abstract class BaseAgent {
         await this.openSources();
       } else if (result.section === "models") {
         await this.openModels();
+      } else if (result.section === "strategies") {
+        await this.useStrategy(result.itemId);
       } else {
         return false;
       }
       return true;
     },
   };
+
+  /** For every session, unlike the sources and the model. */
+  private async useStrategy(id: string): Promise<void> {
+    if (!isStrategyId(id)) return;
+    configManager.update("providerStrategy", id, "global");
+    const strategy = currentStrategy();
+    this.io.writeOutput(chalk.green(`  ${tr("Estrategia", "Strategy")} ${strategy.label}: ${describeStrategy(strategy)}.`));
+    if (isProcessLocal() || isConfigLocal()) {
+      this.io.writeOutput(chalk.yellow(`  ${tr('Ahora manda "local": solo se usa Ollama.', '"local" wins for now: only Ollama is used.')}`));
+    } else if (processChoice().route) {
+      this.io.writeOutput(chalk.yellow(`  ${tr(
+        "En esta sesión sigue mandando lo que elegiste con /sources o /model.",
+        "In this session, what you picked with /sources or /model still wins.",
+      )}`));
+    }
+    await this.showDestination();
+  }
 
   /** Stays open so several can be ticked; Esc closes it. */
   private async openSources(): Promise<void> {
@@ -1668,7 +1688,7 @@ export abstract class BaseAgent {
           chalk.dim(` (will retry on each request)`),
       );
       this.io.writeOutput(
-        chalk.dim(`    Start Substratum or Ollama, or set --substratum/--ollama URL`),
+        chalk.dim(`    ${this.client.unavailableReason ?? "Start Substratum or Ollama, or set --substratum/--ollama URL"}`),
       );
     }
 
