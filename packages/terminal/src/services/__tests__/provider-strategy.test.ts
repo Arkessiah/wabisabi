@@ -6,7 +6,7 @@ import { configManager } from "../../config/index.js";
 import { GlobalConfigSchema } from "../../config/schema.js";
 import { clearPick, pickModel, pickSources, restoreRoute } from "../model-route.js";
 import { PrivacyLevel, privacyManager } from "../privacy-manager.js";
-import { STRATEGIES, type StrategyId } from "../provider-strategy.js";
+import { describeStrategy, STRATEGIES, strategyPrivacyNote, type StrategyId } from "../provider-strategy.js";
 
 const CLOUD = "http://substratum.test";
 const OLLAMA = "http://ollama.test";
@@ -107,6 +107,26 @@ describe("order", () => {
     strategy = "local";
     expect(await ask("auto")).toContain('"Ollama Local" strategy does not use it');
     expect(chats()).toEqual([CLOUD]);
+  });
+});
+
+describe("what the palette says", () => {
+  for (const locale of ["en", "es"] as const) {
+    test(`every description fits in its row, also the active one (${locale})`, () => {
+      spies.push(spyOn(configManager, "getMerged").mockImplementation(() => ({ ...config(), locale })));
+      for (const s of STRATEGIES) {
+        // 58 columns inside the frame: 4 of markers, the label, " ✓" and a space.
+        expect(4 + s.label.length + 2 + 1 + describeStrategy(s).length).toBeLessThanOrEqual(58);
+      }
+    });
+  }
+
+  test('"Ollama Local" is told apart from the "local" privacy', () => {
+    expect(describeStrategy(STRATEGIES.find((s) => s.id === "local")!)).toContain('not "local" privacy');
+  });
+
+  test("only the strategies without Substratum explain what still goes out", () => {
+    expect(STRATEGIES.filter(strategyPrivacyNote).map((s) => s.id)).toEqual(["local", "cluster"]);
   });
 });
 

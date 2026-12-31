@@ -43,9 +43,20 @@ export function currentStrategy(): Strategy {
 /** Kept short: the palette is 60 columns wide. */
 export function describeStrategy({ id, sources }: Strategy): string {
   const [first, second] = sources.map((s) => (s === "ollama" ? "Ollama" : "Substratum"));
-  if (second) return tr(`busca en ${first} y luego en ${second}`, `looks in ${first}, then ${second}`);
+  if (second) return tr(`busca en ${first}, luego en ${second}`, `looks in ${first}, then ${second}`);
+  // Its name reads like the "local" privacy, which also blocks the web, git transfers and the Oracle.
+  if (id === "local") return tr("solo Ollama; no es privacidad «local»", 'only Ollama; not "local" privacy');
   if (id === "cluster") return tr("solo tus nodos de Ollama", "only your Ollama nodes");
   return tr(`solo ${first}`, `only ${first}`);
+}
+
+/** What a strategy that only uses Ollama still lets out, or null for the others. In two lines: the TUI cuts long ones. */
+export function strategyPrivacyNote({ sources }: Strategy): string | null {
+  if (sources.includes("substratum")) return null;
+  return tr(
+    'Solo decide el modelo: la web, git push/pull y el Oráculo siguen disponibles.\n  Para bloquearlos: marca solo Ollama en /sources, o "wabisabi privacy --set local".',
+    'It only decides the model: the web, git push/pull and the Oracle still work.\n  To block them: tick only Ollama in /sources, or run "wabisabi privacy --set local".',
+  );
 }
 
 /**

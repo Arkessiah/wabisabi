@@ -83,7 +83,7 @@ import {
   SOURCES,
 } from "../services/model-route.js";
 import { assertServiceEnabled } from "../services/api-services.js";
-import { currentStrategy, describeStrategy, isStrategyId } from "../services/provider-strategy.js";
+import { currentStrategy, describeStrategy, isStrategyId, strategyPrivacyNote } from "../services/provider-strategy.js";
 import { tr } from "../services/language.js";
 import { hasServices, modelItems, modelsItem, modelsText, sourceItems, sourcesText, summary } from "../tui/route-items.js";
 import type { PaletteChoices } from "../tui/types.js";
@@ -1215,6 +1215,7 @@ export abstract class BaseAgent {
     if (!isStrategyId(id)) return;
     configManager.update("providerStrategy", id, "global");
     const strategy = currentStrategy();
+    const privacyNote = strategyPrivacyNote(strategy);
     this.io.writeOutput(chalk.green(`  ${tr("Estrategia", "Strategy")} ${strategy.label}: ${describeStrategy(strategy)}.`));
     if (isProcessLocal() || isConfigLocal()) {
       this.io.writeOutput(chalk.yellow(`  ${tr('Ahora manda "local": solo se usa Ollama.', '"local" wins for now: only Ollama is used.')}`));
@@ -1223,6 +1224,8 @@ export abstract class BaseAgent {
         "En esta sesión sigue mandando lo que elegiste con /sources o /model.",
         "In this session, what you picked with /sources or /model still wins.",
       )}`));
+    } else if (privacyNote) {
+      this.io.writeOutput(chalk.dim(`  ${privacyNote}`));
     }
     await this.showDestination();
   }
