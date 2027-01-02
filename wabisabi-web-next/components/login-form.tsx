@@ -3,18 +3,16 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { login, register } from "@/lib/api";
+import { login } from "@/lib/api";
 import { FriendlyBot } from "@/components/ui/logo";
 
 export function LoginForm() {
   const router = useRouter();
-  const [isLogin, setIsLogin] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [formData, setFormData] = useState({
     email: "",
     password: "",
-    name: "",
   });
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -23,15 +21,7 @@ export function LoginForm() {
     setError("");
 
     try {
-      if (isLogin) {
-        await login(formData.email, formData.password);
-      } else {
-        await register({
-          email: formData.email,
-          password: formData.password,
-          name: formData.name,
-        });
-      }
+      await login(formData.email, formData.password);
       router.push("/dashboard");
     } catch (err: any) {
       setError(err.response?.data?.error || "An error occurred");
@@ -53,12 +43,10 @@ export function LoginForm() {
 
           <div className="mb-8">
             <h1 className="text-3xl font-bold text-[#1a1a2e] mb-2">
-              {isLogin ? "Welcome back" : "Create your account"}
+              Welcome back
             </h1>
             <p className="text-[#6b7280]">
-              {isLogin
-                ? "Sign in to access your AI development workspace"
-                : "Start building with intelligent agents today"}
+              Sign in to access your AI development workspace
             </p>
           </div>
 
@@ -69,24 +57,6 @@ export function LoginForm() {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-5">
-            {!isLogin && (
-              <div>
-                <label className="text-sm font-medium text-[#374151] mb-2 block">
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  className="w-full px-4 py-3 bg-white border border-[#e5e7eb] rounded-xl text-[#1a1a2e] placeholder-[#9ca3af] focus:outline-none focus:border-[#F97316] focus:ring-2 focus:ring-[#F97316]/20 transition-all duration-300"
-                  placeholder="John Doe"
-                  value={formData.name}
-                  onChange={(e) =>
-                    setFormData({ ...formData, name: e.target.value })
-                  }
-                  required={!isLogin}
-                />
-              </div>
-            )}
-
             <div>
               <label className="text-sm font-medium text-[#374151] mb-2 block">
                 Email
@@ -119,21 +89,19 @@ export function LoginForm() {
               />
             </div>
 
-            {isLogin && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    className="w-4 h-4 rounded border-[#d1d5db] text-[#F97316] focus:ring-[#6366f1]"
-                  />
-                  <span className="text-sm text-[#6b7280]">Remember me</span>
-                </label>
-                {/* Substratum answers 501 to /auth/password/reset/*: no link until it works. */}
-                <span className="text-sm text-[#6b7280]">
-                  Password reset is not available yet
-                </span>
-              </div>
-            )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="w-4 h-4 rounded border-[#d1d5db] text-[#F97316] focus:ring-[#6366f1]"
+                />
+                <span className="text-sm text-[#6b7280]">Remember me</span>
+              </label>
+              {/* Substratum answers 501 to /auth/password/reset/*: no link until it works. */}
+              <span className="text-sm text-[#6b7280]">
+                Password reset is not available yet
+              </span>
+            </div>
 
             <button
               type="submit"
@@ -160,10 +128,8 @@ export function LoginForm() {
                   </svg>
                   Processing...
                 </span>
-              ) : isLogin ? (
-                "Sign In"
               ) : (
-                "Create Account"
+                "Sign In"
               )}
             </button>
           </form>
@@ -210,18 +176,13 @@ export function LoginForm() {
           </div>
 
           <div className="mt-8 text-center">
-            <span className="text-[#6b7280]">
-              {isLogin
-                ? "Don't have an account? "
-                : "Already have an account? "}
-            </span>
-            <button
-              type="button"
-              onClick={() => setIsLogin(!isLogin)}
+            <span className="text-[#6b7280]">Don&apos;t have an account? </span>
+            <Link
+              href="/register"
               className="text-[#F97316] hover:text-[#ea580c] font-medium transition-colors"
             >
-              {isLogin ? "Sign up" : "Sign in"}
-            </button>
+              Sign up
+            </Link>
           </div>
         </div>
       </div>

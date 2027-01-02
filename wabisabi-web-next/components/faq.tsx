@@ -12,11 +12,11 @@ const faqs = [
   },
   {
     q: "Can I use Wabi-Sabi with local AI models?",
-    a: "Yes. The CLI and the VS Code extension work with local models through Ollama. Cloud models through a Substratum account are coming soon.",
+    a: "Yes. The CLI and the VS Code extension work with local models through Ollama. You need an account also in that case. Cloud models through Substratum are coming soon.",
   },
   {
     q: "What do I need to run Wabi-Sabi?",
-    a: "The CLI requires Bun. The VS Code extension requires VS Code 1.85 or later. Both need Ollama for local models. Substratum accounts for cloud models are coming soon.",
+    a: "The CLI requires Bun. The VS Code extension requires VS Code 1.85 or later. Both need a WabiSabi account, and Ollama for local models. Cloud models through Substratum are coming soon.",
   },
   {
     q: "What can the coding agents do?",

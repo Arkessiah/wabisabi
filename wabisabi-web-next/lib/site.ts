@@ -24,6 +24,10 @@ export const SITE_DESCRIPTION =
  */
 export const ACCOUNTS_OPEN = Boolean(process.env.NEXT_PUBLIC_API_URL?.trim());
 
+/** Where the privacy policy is published. Without one nobody can accept it, so sign-up stays closed. */
+export const PRIVACY_URL = process.env.NEXT_PUBLIC_PRIVACY_URL?.trim() ?? "";
+export const REGISTRATION_OPEN = ACCOUNTS_OPEN && Boolean(PRIVACY_URL);
+
 /** Autor/creador: proyecto PERSONAL, no una empresa (schema.org Person). */
 export const CREATOR_NAME = "Arkessiah";
 export const CREATOR_URL = "https://github.com/Arkessiah";

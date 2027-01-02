@@ -20,9 +20,9 @@ export function AccountsComingSoon() {
           Accounts are coming soon
         </h1>
         <p className="mt-6 text-lg leading-relaxed text-slate-600">
-          Sign-in and sign-up are not open yet. You don&apos;t need an account
-          to start: the CLI and the VS Code extension work with local models
-          through Ollama.
+          Sign-in and sign-up are not open yet. WabiSabi needs an account, also
+          with local models through Ollama, so you can try it as soon as they
+          open.
         </p>
 
         <div className="mt-10 flex flex-wrap items-center gap-x-8 gap-y-4">

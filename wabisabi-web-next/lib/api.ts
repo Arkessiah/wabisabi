@@ -88,7 +88,13 @@ export async function login(email: string, password: string) {
   return response.data;
 }
 
-export async function register(data: { email: string; password: string; name?: string }) {
+export async function register(data: {
+  email: string;
+  password: string;
+  name?: string;
+  acceptPrivacy: boolean;
+  website?: string;
+}) {
   const response = await api.post("/auth/register", data);
   const token = response.data.accessToken || response.data.token;
   if (token) localStorage.setItem("token", token);

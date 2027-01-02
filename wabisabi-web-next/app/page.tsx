@@ -92,7 +92,7 @@ const stats = [
 const freePlanFeatures = [
   "Terminal CLI and VS Code extension",
   "Local models through Ollama",
-  "No account needed",
+  "One account for both",
   "MIT licensed source code",
 ];
 
@@ -432,7 +432,7 @@ export default function HomePage() {
             <p className="text-xs text-slate-500">
               CLI requires <span className="text-slate-400">Bun</span>.
               VS Code extension requires <span className="text-slate-400">VS Code 1.85+</span>.
-              Both need <span className="text-slate-400">Ollama</span> (local). <span className="text-slate-400">Substratum</span> accounts (cloud) are coming soon.
+              Both need <span className="text-slate-400">Ollama</span> (local). You also need a WabiSabi account.
             </p>
           </div>
         </div>
