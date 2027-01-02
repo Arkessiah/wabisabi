@@ -5,6 +5,7 @@
  * Shares core logic with @wabisabi/terminal via @wabisabi/core.
  */
 
+import { LOGIN_URL } from "@wabisabi/core";
 import * as vscode from "vscode";
 import { ChatProvider } from "./chat-provider";
 import { AgentsProvider } from "./agents-provider";
@@ -221,7 +222,7 @@ export async function activate(context: vscode.ExtensionContext) {
     }),
 
     vscode.commands.registerCommand("wabisabi.account", async () => {
-      vscode.env.openExternal(vscode.Uri.parse("https://wabisabi.dev/login"));
+      vscode.env.openExternal(vscode.Uri.parse(LOGIN_URL));
     }),
 
     // Context menu commands

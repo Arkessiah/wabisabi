@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # WabiSabi CLI Installer
-# Usage: curl -fsSL https://wabisabi.dev/install.sh | bash
+# Usage: curl -fsSL https://www.wabisabicoder.com/install.sh | bash
 
 VERSION="${WABISABI_VERSION:-latest}"
 INSTALL_DIR="${WABISABI_INSTALL_DIR:-$HOME/.wabisabi}"

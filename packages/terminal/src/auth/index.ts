@@ -368,7 +368,7 @@ export class AuthManager {
     try {
       return configManager.getProviders().substratum.url;
     } catch {
-      return process.env.SUBSTRATUM_URL ?? "https://api.substratum.dev";
+      return process.env.SUBSTRATUM_URL ?? "";
     }
   }
 

@@ -1,5 +1,5 @@
 # WabiSabi CLI Installer for Windows
-# Usage: iwr https://wabisabi.dev/install.ps1 -useb | iex
+# Usage: iwr https://www.wabisabicoder.com/install.ps1 -useb | iex
 
 $ErrorActionPreference = "Stop"
 

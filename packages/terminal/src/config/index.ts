@@ -7,6 +7,7 @@
 import { readFileSync, mkdirSync, existsSync, statSync } from "fs";
 import { join, dirname } from "path";
 import { homedir } from "os";
+import { usableSubstratumUrl } from "@wabisabi/core";
 import { atomicWriteFileSync } from "../utils/atomic-write.js";
 import {
   GlobalConfigSchema,
@@ -95,14 +96,13 @@ export class ConfigManager {
   private migrateIfNeeded(raw: Record<string, unknown>): Record<string, unknown> {
     if (raw.providers) return raw;
 
-    const substratumUrl = (raw.substratum as string) || "https://api.substratum.dev";
+    const substratumUrl = usableSubstratumUrl(raw.substratum as string | undefined);
     const ollamaUrl = (raw.ollama as string) || "http://localhost:11434";
-    const isLegacySubstratum = substratumUrl !== "https://api.substratum.dev";
 
     const migrated = { ...raw };
     migrated.providers = {
       substratum: {
-        enabled: isLegacySubstratum || Boolean(raw.apiKey),
+        enabled: Boolean(substratumUrl),
         url: substratumUrl,
         apiKey: raw.apiKey,
       },
@@ -141,6 +141,8 @@ export class ConfigManager {
       if (data && typeof data === "object") {
         const migrated = this.migrateIfNeeded(data as Record<string, unknown>);
         this.globalConfig = GlobalConfigSchema.parse(migrated);
+        const substratum = this.globalConfig.providers?.substratum;
+        if (substratum && !substratum.url) substratum.enabled = false;
       }
     } catch {
       // Invalid config file - use defaults
@@ -225,7 +227,7 @@ export class ConfigManager {
     }
     if (providers) {
       const { url } = this.getProviders().substratum;
-      merged.providers = { ...providers, substratum: { ...providers.substratum, url } };
+      merged.providers = { ...providers, substratum: { ...providers.substratum, url, enabled: providers.substratum.enabled && Boolean(url) } };
     }
     return merged;
   }

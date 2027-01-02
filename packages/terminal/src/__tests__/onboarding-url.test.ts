@@ -1,6 +1,6 @@
 import { describe, test, expect, afterEach, spyOn } from "bun:test";
 import { configManager } from "../config/index.js";
-import { resolveSubstratumUrl } from "../onboarding.js";
+import { askSubstratumUrl, resolveSubstratumUrl } from "../onboarding.js";
 
 const saved = process.env.SUBSTRATUM_URL;
 
@@ -25,17 +25,31 @@ describe("resolveSubstratumUrl", () => {
     spy.mockRestore();
   });
 
-  test("keeps a self-hosted server from config instead of the public API", () => {
+  test("keeps a self-hosted server from config", () => {
     delete process.env.SUBSTRATUM_URL;
     const spy = withConfiguredUrl("http://myserver.local:8080");
     expect(resolveSubstratumUrl()).toBe("http://myserver.local:8080");
     spy.mockRestore();
   });
 
-  test("falls back to the public API", () => {
+  test("is empty when nothing is set: there is no default server", () => {
     delete process.env.SUBSTRATUM_URL;
     const spy = withConfiguredUrl("");
-    expect(resolveSubstratumUrl()).toBe("https://api.substratum.dev");
+    expect(resolveSubstratumUrl()).toBe("");
+    spy.mockRestore();
+  });
+});
+
+describe("askSubstratumUrl", () => {
+  test("asks only when no server is set, and takes only an address", async () => {
+    delete process.env.SUBSTRATUM_URL;
+    const answer = (text: string) => askSubstratumUrl(async () => text);
+    let spy = withConfiguredUrl("http://myserver.local:8080");
+    expect(await answer("http://other.example")).toBe("http://myserver.local:8080");
+    spy.mockRestore();
+    spy = withConfiguredUrl("");
+    expect(await answer(" https://mine.example/ ")).toBe("https://mine.example");
+    for (const bad of ["", "mine.example", "https://api.substratum.dev"]) expect(await answer(bad)).toBe("");
     spy.mockRestore();
   });
 });

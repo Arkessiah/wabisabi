@@ -212,7 +212,7 @@
           "type": "string",
           "scope": "machine",
           "default": "",
-          "description": "Substratum API URL (default: https://api.substratum.dev, or from ~/.wabisabi/config.jsonc)"
+          "description": "Substratum API URL. Empty: the one in ~/.wabisabi/config.jsonc, if any"
         },
         "wabisabi.temperature": {
           "type": "number",

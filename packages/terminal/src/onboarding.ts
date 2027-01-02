@@ -29,30 +29,33 @@ import {
   askMultipleNodes,
   testEndpoint,
 } from "./wizard/prompts.js";
+import { LOGIN_URL, REGISTER_URL, usableSubstratumUrl } from "@wabisabi/core";
 import { showBanner, showQuickStartGuide } from "./tui/banner.js";
 
 const WABISABI_DIR = join(homedir(), ".wabisabi");
 const CONFIG_FILE = join(WABISABI_DIR, "config.jsonc");
 const ONBOARDING_MARKER = join(WABISABI_DIR, ".onboarded");
 
-const SUBSTRATUM_URL = "https://api.substratum.dev";
-const WEB_URL = "https://wabisabi.dev";
-const REGISTER_URL = `${WEB_URL}/register`;
-const LOGIN_URL = `${WEB_URL}/login`;
-
 // ── Helpers ────────────────────────────────────────────────────
 
 /**
- * Server the user logs into: SUBSTRATUM_URL env, then the configured URL,
- * then the public API. Every login path must use this, or a self-hosted
- * server gets replaced by the public one on save.
+ * Server the user logs into: SUBSTRATUM_URL env, then the configured URL, or ""
+ * when neither is set. Every login path must use this, or saving would replace the
+ * server the user has.
  */
 export function resolveSubstratumUrl(): string {
   const url =
     process.env.SUBSTRATUM_URL ||
-    configManager.getProviders().substratum.url ||
-    SUBSTRATUM_URL;
+    configManager.getProviders().substratum.url;
   return url.replace(/\/+$/, "");
+}
+
+/** The server to log into, asking for it when none is set. "" if the answer is not an address. */
+export async function askSubstratumUrl(ask: (question: string) => Promise<string>, locale = "en"): Promise<string> {
+  const known = resolveSubstratumUrl();
+  if (known) return known;
+  const answer = (await ask(t(locale, "Direccion de tu Substratum (https://...)", "Your Substratum address (https://...)"))).trim();
+  return /^https?:\/\/[^\s/]+/.test(answer) ? usableSubstratumUrl(answer).replace(/\/+$/, "") : "";
 }
 
 export function isFirstRun(): boolean {
@@ -235,9 +238,13 @@ async function setupAccount(locale: string): Promise<boolean> {
 async function loginWithPassword(locale: string): Promise<boolean> {
   const { authManager, mfaAnswerFor } = await import("./auth/index.js");
 
-  // Allow override via env so the user can target their local stack without
-  // editing config first. Falls back to the public Substratum API.
-  const substratumUrl = resolveSubstratumUrl();
+  const substratumUrl = await askSubstratumUrl(askInput, locale);
+  if (!substratumUrl) {
+    console.log(chalk.yellow(t(locale,
+      "  Hace falta la direccion de tu Substratum para iniciar sesion.",
+      "  Your Substratum address is needed to sign in.")));
+    return false;
+  }
 
   console.log("");
   console.log(chalk.dim(t(locale,
@@ -364,12 +371,15 @@ async function requestAndSaveToken(locale: string): Promise<boolean> {
     return false;
   }
 
-  const substratumUrl = resolveSubstratumUrl();
+  const substratumUrl = await askSubstratumUrl(askInput, locale);
 
   // Validate token against Substratum API
-  console.log(chalk.dim(t(locale, "  Verificando token...", "  Verifying token...")));
-
-  try {
+  if (!substratumUrl) {
+    console.log(chalk.yellow(t(locale,
+      "  Sin direccion de Substratum no se puede verificar. Se guarda el token y solo se usara Ollama.",
+      "  Without a Substratum address it cannot be verified. Saving the token; only Ollama will be used.")));
+  } else try {
+    console.log(chalk.dim(t(locale, "  Verificando token...", "  Verifying token...")));
     const res = await fetch(`${substratumUrl}/v1/models`, {
       headers: { "Authorization": `Bearer ${token.trim()}` },
       signal: AbortSignal.timeout(5000),
@@ -402,7 +412,7 @@ async function requestAndSaveToken(locale: string): Promise<boolean> {
   // Save token
   const providers = configManager.getProviders();
   providers.substratum.apiKey = token.trim();
-  providers.substratum.enabled = true;
+  providers.substratum.enabled = Boolean(substratumUrl);
   providers.substratum.url = substratumUrl;
   configManager.update("providers", providers, "global");
   console.log(chalk.green(t(locale, "  + Token guardado", "  + Token saved")));
@@ -514,11 +524,12 @@ async function setupProviders(strategy: string, locale: string): Promise<Provide
 
   // Substratum is always configured (account already set up)
   const existingProviders = configManager.getProviders();
+  const url = resolveSubstratumUrl();
 
   return {
     substratum: {
-      enabled: needsSubstratum,
-      url: resolveSubstratumUrl(),
+      enabled: needsSubstratum && Boolean(url),
+      url,
       apiKey: existingProviders.substratum.apiKey,
     },
     ollama: ollamaConfig,

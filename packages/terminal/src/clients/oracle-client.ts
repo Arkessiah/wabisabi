@@ -156,6 +156,7 @@ export async function askOracle(
 
   async function run(): Promise<OracleAnswer> {
     const url = resolveSubstratumUrl();
+    if (!url) throw new OracleError("No Substratum address is set. Set it with `wabisabi login`.");
     const connect = deadline(opts.connectTimeoutMs ?? 15_000, `Could not reach Substratum at ${url} (no answer in time).`);
     let res: Response;
     try {

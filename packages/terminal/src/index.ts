@@ -705,6 +705,17 @@ program
     const ask = (q: string): Promise<string> => new Promise((r) => rl.question(q, r));
 
     try {
+      const providers = configManager.getProviders();
+      if (!providers.substratum.url) {
+        const { askSubstratumUrl } = await import("./onboarding.js");
+        const url = await askSubstratumUrl((q) => ask(`${q}: `));
+        if (!url) {
+          console.error("❌ A Substratum address is needed to log in, such as http://localhost:8080");
+          process.exit(1);
+        }
+        providers.substratum.url = url;
+        configManager.update("providers", providers, "global");
+      }
       const email = await ask("Email: ");
       // Hide password input
       process.stdout.write("Password: ");

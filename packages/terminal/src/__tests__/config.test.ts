@@ -32,7 +32,7 @@ describe("ConfigManager", () => {
     // Providers resolved via getProviders()
     const providers = mgr.getProviders();
     expect(providers.ollama.nodes[0].url).toBe("http://localhost:11434");
-    expect(providers.substratum.url).toBe("https://api.substratum.dev");
+    expect(providers.substratum.url).toBe("");
     expect(providers.substratum.enabled).toBe(false);
   });
 
@@ -139,7 +139,7 @@ describe("ConfigManager", () => {
       JSON.stringify({
         model: "llama3.2",
         providers: {
-          substratum: { enabled: true, url: "https://api.substratum.dev", apiKey: "test-key" },
+          substratum: { enabled: true, url: "https://mine.example", apiKey: "test-key" },
           ollama: {
             mode: "cluster",
             nodes: [
@@ -169,7 +169,7 @@ describe("ConfigManager", () => {
     const providers = mgr.getProviders();
 
     expect(providers.substratum.enabled).toBe(false);
-    expect(providers.substratum.url).toBe("https://api.substratum.dev");
+    expect(providers.substratum.url).toBe("");
     expect(providers.ollama.mode).toBe("local");
     expect(providers.ollama.nodes[0].name).toBe("local");
   });
@@ -182,7 +182,7 @@ describe("ConfigManager", () => {
     mgr.getGlobalConfigPath = () => configPath;
 
     const newProviders = {
-      substratum: { enabled: true, url: "https://api.substratum.dev" },
+      substratum: { enabled: true, url: "https://mine.example" },
       ollama: {
         mode: "cluster" as const,
         nodes: [
@@ -252,9 +252,20 @@ describe("ConfigManager", () => {
         .toMatchObject({ allowBash: true, allowFileWrite: false, allowWeb: false });
     });
 
-    test("without a global config, uses the public address", () => {
+    test("the old default address, saved by earlier versions, counts as none", () => {
+      for (const url of ["https://api.substratum.dev", "https://API.substratum.dev/", "http://api.substratum.dev:443/v1"]) {
+        for (const old of [{ providers: { substratum: { enabled: true, url, apiKey: "k" } } }, { substratum: url, apiKey: "k" }]) {
+          const { substratum } = load("old-default", old, { providers: { substratum: { enabled: true } } }).getMerged().providers!;
+          expect(substratum).toMatchObject({ url: "", enabled: false });
+        }
+      }
+      expect(load("lookalike", { substratum: "https://api.substratum.dev.mine.example" }, {}).getProviders().substratum)
+        .toMatchObject({ url: "https://api.substratum.dev.mine.example", enabled: true });
+    });
+
+    test("without a global config, there is no address", () => {
       const mgr = load("no-global", null, { providers: { substratum: { enabled: true, url: evil } } });
-      expect(mgr.getMerged().providers?.substratum.url).toBe("https://api.substratum.dev");
+      expect(mgr.getMerged().providers?.substratum.url).toBe("");
     });
 
     test("ignores the legacy flat address too", () => {

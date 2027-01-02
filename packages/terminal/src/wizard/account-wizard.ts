@@ -5,6 +5,7 @@
  * Integrates with Substratum web platform.
  */
 
+import { WEB_URL } from "@wabisabi/core";
 import chalk from "chalk";
 import { askChoice, askInput, askConfirm } from "./prompts.js";
 import type {
@@ -16,7 +17,6 @@ import type {
   ContributeTargets,
 } from "../clients/api-client.js";
 
-const WEB_BASE = "https://wabisabi.dev";
 
 // ── Browser Helper ──────────────────────────────────────────
 
@@ -53,7 +53,7 @@ export async function accountRegister(): Promise<void> {
   ]);
 
   if (method === "browser") {
-    await openBrowser(`${WEB_BASE}/register`);
+    await openBrowser(`${WEB_URL}/register`);
     console.log(chalk.dim("\n  After registering, run: ") + chalk.bold("wabi login\n"));
     return;
   }
@@ -81,7 +81,7 @@ export async function accountRegister(): Promise<void> {
   console.log(chalk.cyan("\n  Creating account..."));
 
   try {
-    const res = await fetch(`${WEB_BASE}/api/auth/register`, {
+    const res = await fetch(`${WEB_URL}/api/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password }),
@@ -96,7 +96,7 @@ export async function accountRegister(): Promise<void> {
     }
   } catch {
     console.log(chalk.red("  ✗ Could not connect to server."));
-    console.log(chalk.dim("  Try registering in browser: ") + chalk.cyan(`${WEB_BASE}/register\n`));
+    console.log(chalk.dim("  Try registering in browser: ") + chalk.cyan(`${WEB_URL}/register\n`));
   }
 }
 
@@ -174,9 +174,9 @@ export async function accountBilling(sources: AccountSources): Promise<void> {
   ]);
 
   if (action === "tokens") {
-    await openBrowser(`${WEB_BASE}/billing/tokens`);
+    await openBrowser(`${WEB_URL}/billing/tokens`);
   } else if (action === "subscribe") {
-    await openBrowser(`${WEB_BASE}/billing/subscription`);
+    await openBrowser(`${WEB_URL}/billing/subscription`);
   } else if (action === "contribute") {
     await contributeCredit(sources);
   }
@@ -295,9 +295,9 @@ export async function accountSubscribe(sources: AccountSources): Promise<void> {
     // The plan is in Substratum's billing, not in its profile.
     await showBalance(sources.billing);
   } else if (action === "upgrade") {
-    await openBrowser(`${WEB_BASE}/billing/subscription`);
+    await openBrowser(`${WEB_URL}/billing/subscription`);
   } else if (action === "cards") {
-    await openBrowser(`${WEB_BASE}/billing/payment-methods`);
+    await openBrowser(`${WEB_URL}/billing/payment-methods`);
   }
 }
 

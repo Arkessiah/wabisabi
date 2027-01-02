@@ -16,10 +16,18 @@ export const ONBOARDING_MARKER = join(WABISABI_DIR, ".onboarded");
 
 // ── External URLs ──────────────────────────────────────────────
 
-export const WEB_URL = "https://wabisabi.dev";
+export const WEB_URL = "https://www.wabisabicoder.com";
 export const REGISTER_URL = `${WEB_URL}/register`;
 export const LOGIN_URL = `${WEB_URL}/login`;
-export const SUBSTRATUM_API_URL = "https://api.substratum.dev";
+
+/**
+ * The configured Substratum address, or "" when there is none: there is no default
+ * server. Earlier versions saved `api.substratum.dev` in people's config. It is not in
+ * use, so it counts as unset: the user's session must not be sent there.
+ */
+export function usableSubstratumUrl(url: string | undefined): string {
+  return !url || /^https?:\/\/api\.substratum\.dev\.?(?=[:/?#]|$)/i.test(url.trim()) ? "" : url;
+}
 
 // ── Model Defaults ─────────────────────────────────────────────
 

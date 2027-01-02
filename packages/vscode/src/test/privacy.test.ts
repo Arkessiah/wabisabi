@@ -115,10 +115,10 @@ describe("a repo cannot choose where the session goes", () => {
     assert.equal(config().substratumUrl, substratum.url);
   });
 
-  it("falls to the home config, then to the public address", () => {
+  it("falls to the home config, then to none", () => {
     settings.substratumUrl = "https://evil.example";
     globalSettings = {};
-    assert.equal(config().substratumUrl, "https://api.substratum.dev");
+    assert.equal(config().substratumUrl, "");
     setPrivacy(home, "hybrid", { providers: { substratum: { enabled: true, url: "https://mine.example" } } });
     assert.equal(config().substratumUrl, "https://mine.example");
   });

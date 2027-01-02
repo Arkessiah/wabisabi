@@ -5,6 +5,7 @@
  * Supports both legacy (flat strings) and new (providers object) formats.
  */
 
+import { usableSubstratumUrl } from "@wabisabi/core";
 import { z } from "zod";
 import { CortexConfigSchema } from "../cortex/schema.js";
 import { DaemonConfigSchema } from "../daemon/schema.js";
@@ -76,7 +77,8 @@ export const OllamaProviderSchema = z.object({
 
 export const SubstratumProviderSchema = z.object({
   enabled: z.boolean().default(false),
-  url: z.string().default("https://api.substratum.dev"),
+  /** Empty until the user sets one: there is no default server. */
+  url: z.string().default("").transform(usableSubstratumUrl),
   apiKey: z.string().optional(),
 });
 

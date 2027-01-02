@@ -13,7 +13,7 @@ import {
   ONBOARDING_MARKER,
   PROVIDER_STRATEGIES,
   type ProviderStrategy,
-  SUBSTRATUM_API_URL,
+  REGISTER_URL,
 } from "@wabisabi/core";
 import type { WabiSabiConfig } from "./config";
 import { readStoredAuth, writeStoredAuth, jwtExp, AUTH_FILE } from "./auth-store";
@@ -71,7 +71,7 @@ export async function runOnboardingVSCode(config: WabiSabiConfig): Promise<void>
   if (!accountChoice) return;
 
   if (accountChoice.id === "register") {
-    vscode.env.openExternal(vscode.Uri.parse("https://wabisabi.dev/register"));
+    vscode.env.openExternal(vscode.Uri.parse(REGISTER_URL));
     void vscode.window.showInformationMessage(
       "After registering, run WabiSabi: Run Onboarding again to sign in.",
     );
@@ -126,11 +126,10 @@ function markOnboarded(marker = ONBOARDING_MARKER): void {
 // ── Helpers ──────────────────────────────────────────────────────
 
 async function loginWithPassword(config: WabiSabiConfig): Promise<boolean> {
-  // Ask for the server first: the built-in default is rarely the user's own
-  // Substratum, and signing in there just fails.
+  // Ask for the server first: there is no default one.
   const entered = await vscode.window.showInputBox({
     prompt: "Substratum server URL",
-    value: config.substratumUrl || process.env.SUBSTRATUM_URL || SUBSTRATUM_API_URL,
+    value: config.substratumUrl || process.env.SUBSTRATUM_URL || "",
     placeHolder: "http://localhost or https://your-domain",
     ignoreFocusOut: true,
     validateInput: (v) => (/^https?:\/\/[^\s/]+/.test(v.trim()) ? null : "Start with http:// or https://"),

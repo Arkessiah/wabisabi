@@ -137,7 +137,7 @@ async function manageNodes(): Promise<void> {
 async function configureSubstratum(): Promise<void> {
   const providers = configManager.getProviders();
 
-  const enabled = await askConfirm("Enable Substratum?", providers.substratum.enabled);
+  let enabled = await askConfirm("Enable Substratum?", providers.substratum.enabled);
   let url = providers.substratum.url;
   let apiKey = providers.substratum.apiKey;
 
@@ -145,6 +145,10 @@ async function configureSubstratum(): Promise<void> {
     url = await askInput("Substratum URL", url);
     apiKey = await askInput("API Key (or press Enter to keep current)", apiKey || "");
     if (!apiKey) apiKey = undefined;
+    if (!url) {
+      console.log(chalk.yellow("  Substratum needs an address: it stays disabled."));
+      enabled = false;
+    }
   }
 
   configManager.update(

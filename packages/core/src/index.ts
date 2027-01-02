@@ -30,7 +30,7 @@ export {
   WEB_URL,
   REGISTER_URL,
   LOGIN_URL,
-  SUBSTRATUM_API_URL,
+  usableSubstratumUrl,
   DEFAULT_MODEL,
   PROVIDER_STRATEGIES,
 } from "./constants.js";

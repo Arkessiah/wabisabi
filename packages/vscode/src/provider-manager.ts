@@ -54,6 +54,8 @@ export interface ResolvedProvider {
 
 // ── ProviderManager ──────────────────────────────────────────────
 
+const NO_SUBSTRATUM_URL = "no Substratum address set (wabisabi.substratumUrl, or sign in)";
+
 export class ProviderManager {
   /** @param freshToken Injectable so tests never send the user's real session anywhere. */
   constructor(
@@ -75,7 +77,10 @@ export class ProviderManager {
     if (strategy === "cloud" || strategy === "hybrid-cloud-first") {
       let skipped = "no login in ~/.wabisabi/auth.json and providers.substratum.enabled is not true in ~/.wabisabi/config.jsonc";
       let problem: SubstratumProblem = { kind: "signed-out", detail: skipped };
-      if (this.config.substratumEnabled || auth.bearerToken) {
+      if (!this.config.substratumUrl) {
+        skipped = NO_SUBSTRATUM_URL;
+        problem = { kind: "signed-out", detail: skipped };
+      } else if (this.config.substratumEnabled || auth.bearerToken) {
         const probe = await this.probeSubstratum(auth);
         if (probe.ok) {
           return this.substratum(auth);
@@ -106,7 +111,7 @@ export class ProviderManager {
         return this.ollama(this.config.ollamaUrl);
       }
       // Fallback to Substratum
-      if (this.config.substratumEnabled || auth.bearerToken) {
+      if (this.config.substratumUrl && (this.config.substratumEnabled || auth.bearerToken)) {
         return this.substratum(auth);
       }
     }
@@ -206,6 +211,12 @@ export class ProviderManager {
     guard = this.chatGuard(this.config.substratumUrl),
   ): ResolvedProvider {
     const url = this.config.substratumUrl;
+    if (!url) {
+      throw new NoProviderError(
+        `There is ${NO_SUBSTRATUM_URL}. To use local models instead, start Ollama (ollama serve).`,
+        { kind: "signed-out", detail: NO_SUBSTRATUM_URL },
+      );
+    }
     return {
       type: "substratum",
       baseUrl: url,

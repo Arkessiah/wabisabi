@@ -34,9 +34,9 @@ ln -s "$PWD/dist/index.js" /usr/local/bin/wabisabi
 wabisabi interactive
 ```
 
-Pick **"Sign in with email + password"** in the wizard, point it at your
-Substratum (defaults to `https://api.substratum.dev`; override with
-`SUBSTRATUM_URL=http://localhost:8080`), and you're in.
+Pick **"Sign in with email + password"** in the wizard and type the address of your
+Substratum, such as `http://localhost:8080` (or set `SUBSTRATUM_URL`). There is no
+default server: without an address, WabiSabi only uses Ollama.
 
 wabisabi ignores the `.env` and `bunfig.toml` of the folder you open it in: they
 belong to the project. Set its variables in your shell. If you installed it before

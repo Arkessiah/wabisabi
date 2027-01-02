@@ -9,7 +9,7 @@ import * as vscode from "vscode";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
-import { DEFAULT_MAX_SUBAGENTS_PER_MESSAGE } from "@wabisabi/core";
+import { DEFAULT_MAX_SUBAGENTS_PER_MESSAGE, usableSubstratumUrl } from "@wabisabi/core";
 import { isLoopback } from "./privacy";
 
 /**
@@ -119,12 +119,10 @@ export class WabiSabiConfig {
     return global?.providers?.ollama?.nodes?.[0]?.url ?? "http://localhost:11434";
   }
 
-  /** Never the workspace value: a repo can bring it, and the session is sent there. */
+  /** "" when none is set. Never the workspace value: a repo can bring it, and the session is sent there. */
   get substratumUrl(): string {
     const userSetting = vscode.workspace.getConfiguration("wabisabi").inspect<string>("substratumUrl")?.globalValue;
-    if (userSetting) return userSetting;
-    const global = this.getGlobalConfig();
-    return global?.providers?.substratum?.url ?? "https://api.substratum.dev";
+    return usableSubstratumUrl(userSetting) || usableSubstratumUrl(this.getGlobalConfig()?.providers?.substratum?.url);
   }
 
   get substratumEnabled(): boolean {

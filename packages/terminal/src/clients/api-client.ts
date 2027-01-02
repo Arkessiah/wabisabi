@@ -253,6 +253,11 @@ async function listApiModels(only?: ApiService): Promise<SourceModels> {
   }
 }
 
+const NO_SUBSTRATUM_URL = () => tr(
+  "No hay ninguna dirección de Substratum puesta. Ponla con `wabisabi login` o en providers.substratum.url de ~/.wabisabi/config.jsonc.",
+  "No Substratum address is set. Set it with `wabisabi login` or in providers.substratum.url of ~/.wabisabi/config.jsonc.",
+);
+
 export class ApiClient {
   private substratumUrl: string;
   private substratumEnabled: boolean;
@@ -294,7 +299,7 @@ export class ApiClient {
       this.ollamaCluster = new OllamaCluster(ollama.nodes);
     } else {
       // Legacy: single URLs
-      this.substratumUrl = options?.substratum || "https://api.substratum.dev";
+      this.substratumUrl = options?.substratum || "";
       this.substratumEnabled = Boolean(options?.substratum);
       const ollamaUrl = options?.ollama || "http://localhost:11434";
       this.ollamaCluster = new OllamaCluster([
@@ -305,6 +310,11 @@ export class ApiClient {
     if (options?.provider) {
       this.forcedProvider = options.provider;
     }
+  }
+
+  private substratumChatUrl(): string {
+    if (!this.substratumUrl) throw new ModelRouteError(NO_SUBSTRATUM_URL());
+    return `${this.substratumUrl}/v1/chat/completions`;
   }
 
   /** Whether chat requests go to Substratum (resolves the provider first). */
@@ -337,10 +347,10 @@ export class ApiClient {
       }
       // Fallback to substratum if cluster has no healthy nodes
       if (this.substratumEnabled) {
-        return `${this.substratumUrl}/v1/chat/completions`;
+        return this.substratumChatUrl();
       }
     }
-    return `${this.substratumUrl}/v1/chat/completions`;
+    return this.substratumChatUrl();
   }
 
   /**
@@ -453,7 +463,7 @@ export class ApiClient {
     this.activeProvider = source === "api" ? "custom" : source;
     this.providerAvailable = true;
     this.activeNodeName = null;
-    if (source === "substratum") return `${this.substratumUrl}/v1/chat/completions`;
+    if (source === "substratum") return this.substratumChatUrl();
     if (source === "api") return API_SERVICE;
 
     if (!this.ollamaCluster.hasHealthyNodes()) await this.ollamaCluster.checkAllNodes();
@@ -488,6 +498,7 @@ export class ApiClient {
     }
     if (isLocalOnly(this.privacy)) return { ok: false, error: tr('la privacidad es "local"', 'privacy is "local"') };
     if (source === "api") return listApiModels(only);
+    if (!this.substratumUrl) return { ok: false, error: NO_SUBSTRATUM_URL() };
     try {
       const res = await fetch(`${this.substratumUrl}/v1/models`, {
         headers: await this.getHeaders(),
