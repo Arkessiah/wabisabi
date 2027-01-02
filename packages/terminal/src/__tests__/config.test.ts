@@ -237,6 +237,13 @@ describe("ConfigManager", () => {
       expect(load("no-strategy", null, project).getMerged().providerStrategy).toBe("hybrid-local-first");
     });
 
+    test("what the project does not set stays as the user left it", () => {
+      const mine = { privacy: "local", temperature: 0.1, maxSubagentsPerMessage: 0, tools: { allowBash: true, allowWeb: false } };
+      const merged = load("silent", mine, { model: "x", tools: { allowGit: false } }).getMerged();
+      expect(merged).toMatchObject({ ...mine, model: "x", tools: { ...mine.tools, allowGit: false, allowFileRead: true } });
+      expect(load("no-tools", mine, { model: "x" }).getMerged()).toMatchObject({ ...mine, model: "x" });
+    });
+
     test("without a global config, uses the public address", () => {
       const mgr = load("no-global", null, { providers: { substratum: { enabled: true, url: evil } } });
       expect(mgr.getMerged().providers?.substratum.url).toBe("https://api.substratum.dev");

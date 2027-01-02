@@ -63,6 +63,20 @@ function readJsonc(filePath: string): unknown {
   }
 }
 
+/**
+ * The parsed project config with just what its file says. Zod fills in the
+ * defaults of every missing key, optional ones included, and merged over the
+ * user's config those defaults undid it: a project that only set `model` put
+ * back tools the user had turned off.
+ */
+function onlyWritten(parsed: ProjectConfig, raw: unknown): ProjectConfig {
+  const written = <T extends object>(value: T, source: unknown) =>
+    Object.fromEntries(Object.entries(value).filter(([key]) => Object.hasOwn(source as object, key))) as T;
+  const config = written(parsed, raw);
+  if (config.tools) config.tools = written(config.tools, (raw as ProjectConfig).tools);
+  return config;
+}
+
 export class ConfigManager {
   private globalConfig: GlobalConfig;
   private projectConfig: ProjectConfig | null = null;
@@ -138,7 +152,7 @@ export class ConfigManager {
       const path = this.getProjectConfigPath(dir);
       const data = readJsonc(path);
       if (data) {
-        this.projectConfig = ProjectConfigSchema.parse(data);
+        this.projectConfig = onlyWritten(ProjectConfigSchema.parse(data), data);
         return this.projectConfig;
       }
     } catch {
@@ -199,7 +213,8 @@ export class ConfigManager {
         (merged as any)[key] = value;
       }
     }
-    const { providers } = this.projectConfig;
+    const { providers, tools } = this.projectConfig;
+    if (tools) merged.tools = { ...this.globalConfig.tools, ...tools };
     if (providers) {
       const { url } = this.getProviders().substratum;
       merged.providers = { ...providers, substratum: { ...providers.substratum, url } };
