@@ -21,11 +21,12 @@ vscodeMock.commands.executeCommand = async () => undefined;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wabi-first-run-"));
 const paths = { marker: path.join(dir, ".onboarded"), authFile: path.join(dir, "auth.json") };
 
+let hasAccount: typeof import("../onboarding").hasAccount;
 let checkFirstRun: typeof import("../onboarding").checkFirstRun;
 let writeStoredAuth: typeof import("../auth-store").writeStoredAuth;
 
 beforeAll(async () => {
-  ({ checkFirstRun } = await import("../onboarding"));
+  ({ checkFirstRun, hasAccount } = await import("../onboarding"));
   ({ writeStoredAuth } = await import("../auth-store"));
 });
 
@@ -36,6 +37,8 @@ describe("checkFirstRun", () => {
     prompts = 0;
     await checkFirstRun({} as any, {} as any, paths);
     assert.equal(prompts, 1);
+    // Closing the notice is no way in.
+    assert.equal(hasAccount(paths), false);
     assert.equal(fs.existsSync(paths.marker), false);
   });
 
@@ -49,6 +52,7 @@ describe("checkFirstRun", () => {
 
   it("does not ask once the marker exists", async () => {
     fs.rmSync(paths.authFile);
+    assert.equal(hasAccount(paths), true);
     prompts = 0;
     await checkFirstRun({} as any, {} as any, paths);
     assert.equal(prompts, 0);

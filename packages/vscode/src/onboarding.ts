@@ -10,6 +10,7 @@ import * as vscode from "vscode";
 import * as fs from "fs";
 import * as path from "path";
 import {
+  checkAccountToken,
   ONBOARDING_MARKER,
   PROVIDER_STRATEGIES,
   type ProviderStrategy,
@@ -40,6 +41,24 @@ export async function checkFirstRun(
   }
 }
 
+/**
+ * Whether the chat may start: WabiSabi needs an account, also with local models. Once
+ * it has been checked the marker stays, so Ollama keeps working offline.
+ */
+export function hasAccount(
+  paths: { marker: string; authFile: string } = { marker: ONBOARDING_MARKER, authFile: AUTH_FILE },
+): boolean {
+  return fs.existsSync(paths.marker) || readStoredAuth(paths.authFile) !== null;
+}
+
+export async function offerAccountSetup(): Promise<void> {
+  const choice = await vscode.window.showInformationMessage(
+    "WabiSabi needs an account, also with local models.",
+    "Set up account",
+  );
+  if (choice) await vscode.commands.executeCommand("wabisabi.onboarding");
+}
+
 export async function runOnboardingVSCode(config: WabiSabiConfig): Promise<void> {
   // ── Step 1: Account ────────────────────────────────────────────
   const accountChoice = await vscode.window.showQuickPick(
@@ -59,13 +78,8 @@ export async function runOnboardingVSCode(config: WabiSabiConfig): Promise<void>
         description: "Open the WabiSabi web app to create an account",
         id: "register" as const,
       },
-      {
-        label: "Skip for now",
-        description: "Use local Ollama only (no cloud features)",
-        id: "skip" as const,
-      },
     ],
-    { placeHolder: "WabiSabi account" },
+    { placeHolder: "WabiSabi account (also needed with local models)", ignoreFocusOut: true },
   );
 
   if (!accountChoice) return;
@@ -81,7 +95,7 @@ export async function runOnboardingVSCode(config: WabiSabiConfig): Promise<void>
   if (accountChoice.id === "password") {
     const ok = await loginWithPassword(config);
     if (!ok) return; // User aborted or login failed; don't mark onboarded.
-  } else if (accountChoice.id === "apikey") {
+  } else {
     const ok = await pasteApiKey(config);
     if (!ok) return;
   }
@@ -125,8 +139,8 @@ function markOnboarded(marker = ONBOARDING_MARKER): void {
 
 // ── Helpers ──────────────────────────────────────────────────────
 
-async function loginWithPassword(config: WabiSabiConfig): Promise<boolean> {
-  // Ask for the server first: there is no default one.
+/** There is no default server: ask for it and keep it as the user's. */
+async function askServer(config: WabiSabiConfig): Promise<string | undefined> {
   const entered = await vscode.window.showInputBox({
     prompt: "Substratum server URL",
     value: config.substratumUrl || process.env.SUBSTRATUM_URL || "",
@@ -134,9 +148,15 @@ async function loginWithPassword(config: WabiSabiConfig): Promise<boolean> {
     ignoreFocusOut: true,
     validateInput: (v) => (/^https?:\/\/[^\s/]+/.test(v.trim()) ? null : "Start with http:// or https://"),
   });
-  if (!entered) return false;
+  if (!entered) return undefined;
   const substratumUrl = entered.trim().replace(/\/+$/, "");
   await config.setSubstratumUrl(substratumUrl);
+  return substratumUrl;
+}
+
+async function loginWithPassword(config: WabiSabiConfig): Promise<boolean> {
+  const substratumUrl = await askServer(config);
+  if (!substratumUrl) return false;
 
   const email = await vscode.window.showInputBox({
     prompt: `Email to sign in at ${substratumUrl}`,
@@ -274,16 +294,28 @@ async function completeMfa(
   return typeof done.accessToken === "string" ? { accessToken: done.accessToken, refreshToken: done.refreshToken } : null;
 }
 
-async function pasteApiKey(_config: WabiSabiConfig): Promise<boolean> {
+async function pasteApiKey(config: WabiSabiConfig): Promise<boolean> {
+  const substratumUrl = await askServer(config);
+  if (!substratumUrl) return false;
   const key = await vscode.window.showInputBox({
     prompt: "Paste your API key / token",
     password: true,
     ignoreFocusOut: true,
   });
-  if (!key || key.length < 10) return false;
+  const token = key?.trim();
+  if (!token) return false;
+  const check = await checkAccountToken(substratumUrl, token);
+  if (check !== "ok") {
+    void vscode.window.showErrorMessage(
+      check === "rejected"
+        ? `${substratumUrl} does not recognise this key. Nothing was saved.`
+        : `The account could not be checked at ${substratumUrl}. Nothing was saved; try again later.`,
+    );
+    return false;
+  }
   writeStoredAuth({
     provider: "substratum",
-    accessToken: key,
+    accessToken: token,
   });
   return true;
 }

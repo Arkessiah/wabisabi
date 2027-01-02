@@ -37,6 +37,8 @@ export {
 
 export type { ProviderStrategy } from "./constants.js";
 
+export { checkAccountToken } from "./account.js";
+
 export {
   SUBAGENT_ROLES,
   SUBAGENT_TOOL_IDS,

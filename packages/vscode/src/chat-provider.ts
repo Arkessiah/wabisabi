@@ -7,6 +7,7 @@
  */
 
 import * as vscode from "vscode";
+import { hasAccount, offerAccountSetup } from "./onboarding";
 import type { WabiSabiConfig } from "./config";
 import { ChatService } from "./chat-service";
 
@@ -107,6 +108,12 @@ export class ChatProvider implements vscode.WebviewViewProvider {
   }
 
   private async handleUserMessage(text: string) {
+    if (!hasAccount()) {
+      this.postMessage({ type: "stream-end" });
+      this.postMessage({ type: "response", text: "WabiSabi needs an account, also with local models. Set it up and send the message again." });
+      void offerAccountSetup();
+      return;
+    }
     const service = this.ensureChatService();
 
     this.postMessage({ type: "status", text: `[${this.config.agent.toUpperCase()}] Thinking...` });

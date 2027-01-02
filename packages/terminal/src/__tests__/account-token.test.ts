@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { checkAccountToken } from "../onboarding.js";
+import { checkAccountToken } from "@wabisabi/core";
 
 // Like Substratum: /v1/models answers anyone, so it must not count as proof of an account.
 const server = Bun.serve({
