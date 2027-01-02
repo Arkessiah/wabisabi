@@ -359,6 +359,26 @@ async function askPassword(label: string): Promise<string> {
   });
 }
 
+/**
+ * Whether the token belongs to an account. /v1/models is no use for this: it also
+ * answers without a token. A session (a JWT) is asked at /me, an API key at a route
+ * that needs one.
+ */
+export async function checkAccountToken(url: string, token: string): Promise<"ok" | "rejected" | "unreachable"> {
+  const isJwt = token.split(".").length === 3;
+  try {
+    const res = await fetch(`${url}${isJwt ? "/me" : "/v1/me/preferences"}`, {
+      headers: isJwt ? { Authorization: `Bearer ${token}` } : { "X-API-Key": token },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (res.ok) return "ok";
+    // /me answers 404 when the account behind a valid session no longer exists.
+    return [401, 403].includes(res.status) || (isJwt && res.status === 404) ? "rejected" : "unreachable";
+  } catch {
+    return "unreachable";
+  }
+}
+
 async function requestAndSaveToken(locale: string): Promise<boolean> {
   const token = await askInput(
     t(locale, "Pega tu API key / token", "Paste your API key / token"),
@@ -372,47 +392,34 @@ async function requestAndSaveToken(locale: string): Promise<boolean> {
   }
 
   const substratumUrl = await askSubstratumUrl(askInput, locale);
-
-  // Validate token against Substratum API
   if (!substratumUrl) {
     console.log(chalk.yellow(t(locale,
-      "  Sin direccion de Substratum no se puede verificar. Se guarda el token y solo se usara Ollama.",
-      "  Without a Substratum address it cannot be verified. Saving the token; only Ollama will be used.")));
-  } else try {
-    console.log(chalk.dim(t(locale, "  Verificando token...", "  Verifying token...")));
-    const res = await fetch(`${substratumUrl}/v1/models`, {
-      headers: { "Authorization": `Bearer ${token.trim()}` },
-      signal: AbortSignal.timeout(5000),
-    });
-
-    if (res.ok) {
-      console.log(chalk.green(t(locale, "  + Token valido", "  + Token valid")));
-      const data = await res.json() as { data?: Array<{ id: string }> };
-      if (data.data?.length) {
-        console.log(chalk.dim(`    ${t(locale, "Modelos disponibles", "Available models")}: ${data.data.slice(0, 5).map(m => m.id).join(", ")}`));
-      }
-    } else if (res.status === 401 || res.status === 403) {
-      console.log(chalk.yellow(t(locale,
-        "  Token rechazado. Verifica que es correcto.",
-        "  Token rejected. Verify it is correct.")));
-      const retry = await askConfirm(t(locale, "Reintentar?", "Retry?"), true);
-      if (retry) return requestAndSaveToken(locale);
-      return false;
-    } else {
-      console.log(chalk.yellow(t(locale,
-        "  No se pudo verificar (servidor no responde). Se guarda igualmente.",
-        "  Could not verify (server not responding). Saving anyway.")));
-    }
-  } catch {
-    console.log(chalk.yellow(t(locale,
-      "  No se pudo conectar al servidor. Se guarda el token igualmente.",
-      "  Could not connect to server. Saving token anyway.")));
+      "  Hace falta la direccion de tu Substratum para comprobar la cuenta.",
+      "  Your Substratum address is needed to check the account.")));
+    return false;
   }
+
+  console.log(chalk.dim(t(locale, "  Verificando token...", "  Verifying token...")));
+  const check = await checkAccountToken(substratumUrl, token.trim());
+  if (check === "rejected") {
+    console.log(chalk.yellow(t(locale,
+      "  Token rechazado. Verifica que es correcto.",
+      "  Token rejected. Verify it is correct.")));
+    const retry = await askConfirm(t(locale, "Reintentar?", "Retry?"), true);
+    return retry ? requestAndSaveToken(locale) : false;
+  }
+  if (check === "unreachable") {
+    console.log(chalk.yellow(t(locale,
+      `  No se pudo comprobar la cuenta en ${substratumUrl}. No se ha guardado nada; intentalo mas tarde.`,
+      `  The account could not be checked at ${substratumUrl}. Nothing was saved; try again later.`)));
+    return false;
+  }
+  console.log(chalk.green(t(locale, "  + Cuenta verificada", "  + Account verified")));
 
   // Save token
   const providers = configManager.getProviders();
   providers.substratum.apiKey = token.trim();
-  providers.substratum.enabled = Boolean(substratumUrl);
+  providers.substratum.enabled = true;
   providers.substratum.url = substratumUrl;
   configManager.update("providers", providers, "global");
   console.log(chalk.green(t(locale, "  + Token guardado", "  + Token saved")));
