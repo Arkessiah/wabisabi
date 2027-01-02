@@ -122,6 +122,9 @@ The Substratum address is only read from your own config and user settings. A
 project's `.wabisabi/config.jsonc` or `.vscode/settings.json` cannot change it,
 because your session is sent there.
 
+Tool permissions (`tools.allowBash`, `tools.allowFileWrite`…) work the same way:
+a project can turn a tool off, but only your own config can turn one on.
+
 ## Architecture
 
 ```

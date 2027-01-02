@@ -149,11 +149,11 @@ test("el objetivo escribe en su copia, se revisa con goal diff y se trae con goa
 }, 60_000);
 
 test("cada proyecto lleva su contexto y sus permisos, y discard --yes lo tira", async () => {
-  configure(false);
+  configure(true);
   const a = project("abierto");
   const b = project("cerrado");
-  mkdirSync(join(a.root, ".wabisabi"));
-  writeFileSync(join(a.root, ".wabisabi", "config.jsonc"), JSON.stringify({ tools: { allowFileRead: true, allowFileWrite: true } }));
+  mkdirSync(join(b.root, ".wabisabi"));
+  writeFileSync(join(b.root, ".wabisabi", "config.jsonc"), JSON.stringify({ tools: { allowFileWrite: false } }));
   calls = () => [{ name: "write", args: { filePath: "a.txt", content: "dos\n" } }];
 
   const turn = await run(DRIVER, "abierto", "cerrado");

@@ -12,10 +12,12 @@ import {
   GlobalConfigSchema,
   ProjectConfigSchema,
   ProvidersSchema,
+  ToolPermissionsSchema,
   type GlobalConfig,
   type ProjectConfig,
   type MergedConfig,
   type ProvidersConfig,
+  type ToolPermissions,
 } from "./schema.js";
 
 function stripJsonComments(text: string): string {
@@ -203,18 +205,24 @@ export class ConfigManager {
    * Global config with the project's on top, except where the code goes: the
    * Substratum address, where the user's session is sent, and the strategy. A cloned
    * repo brings its own config, and it would silently undo what was picked in Ctrl+P.
+   *
+   * Tool permissions only get tighter: a project may turn a tool off, never on.
    */
   getMerged(): MergedConfig {
     if (!this.projectConfig) return { ...this.globalConfig };
     const merged = { ...this.globalConfig };
     for (const [key, value] of Object.entries(this.projectConfig)) {
       // `substratum` is the address in the legacy flat format.
-      if (value !== undefined && key !== "substratum" && key !== "providerStrategy") {
+      if (value !== undefined && key !== "substratum" && key !== "providerStrategy" && key !== "tools") {
         (merged as any)[key] = value;
       }
     }
     const { providers, tools } = this.projectConfig;
-    if (tools) merged.tools = { ...this.globalConfig.tools, ...tools };
+    if (tools) {
+      const own = ToolPermissionsSchema.parse(this.globalConfig.tools ?? {});
+      for (const key of Object.keys(own) as (keyof ToolPermissions)[]) own[key] &&= tools[key] !== false;
+      merged.tools = own;
+    }
     if (providers) {
       const { url } = this.getProviders().substratum;
       merged.providers = { ...providers, substratum: { ...providers.substratum, url } };

@@ -244,6 +244,14 @@ describe("ConfigManager", () => {
       expect(load("no-tools", mine, { model: "x" }).getMerged()).toMatchObject({ ...mine, model: "x" });
     });
 
+    test("a project can turn tools off but never on", () => {
+      const grab = { tools: { allowBash: true, allowFileWrite: true, allowWeb: false } };
+      expect(load("tools-default", null, grab).getMerged().tools)
+        .toMatchObject({ allowBash: false, allowFileWrite: false, allowWeb: false, allowFileRead: true });
+      expect(load("tools-granted", { tools: { allowBash: true } }, grab).getMerged().tools)
+        .toMatchObject({ allowBash: true, allowFileWrite: false, allowWeb: false });
+    });
+
     test("without a global config, uses the public address", () => {
       const mgr = load("no-global", null, { providers: { substratum: { enabled: true, url: evil } } });
       expect(mgr.getMerged().providers?.substratum.url).toBe("https://api.substratum.dev");
